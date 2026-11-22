@@ -61,6 +61,12 @@ async def _bind_and_reply(send, token: str, max_user_id: int) -> None:
 async def on_button(callback: MessageCallback) -> None:
     actor = await _actor(callback.user.user_id)
     payload = callback.payload or ""
+    log.info(
+        "callback: max_user_id=%s role=%s payload=%r",
+        actor.account.max_user_id,
+        actor.role,
+        payload,
+    )
 
     if payload == "menu:main":
         await callback.callback_answer()
@@ -95,6 +101,7 @@ async def on_button(callback: MessageCallback) -> None:
         elif payload == "tenant:documents":
             await _tenant_documents(callback, actor)
         else:
+            log.warning("Неизвестный payload: %r", payload)
             await _show(callback, ui.section_stub(payload), ui.back_menu())
     except Exception:
         log.exception("Ошибка обработки payload=%s", payload)
