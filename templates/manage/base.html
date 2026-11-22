@@ -1,0 +1,49 @@
+{% load static %}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Панель управления — Арендометр{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/manage.css' %}">
+</head>
+<body class="manage-body">
+<div class="manage-shell">
+  <aside class="sidebar">
+    <a class="brand" href="{% url 'manage:dashboard' %}">Аренд<span>о</span>метр</a>
+    <div class="sidebar-sub">Панель арендодателя</div>
+
+    <nav class="sidebar-nav">
+      <a href="{% url 'manage:dashboard' %}" class="{% if section == 'dashboard' %}active{% endif %}">Дашборд</a>
+      <a href="{% url 'manage:readings' %}" class="{% if section == 'readings' %}active{% endif %}">Показания</a>
+      <a href="{% url 'manage:accruals' %}" class="{% if section == 'accruals' %}active{% endif %}">Начисления</a>
+      <a href="{% url 'manage:tenants' %}" class="{% if section == 'tenants' %}active{% endif %}">Арендаторы</a>
+    </nav>
+
+    <div class="sidebar-links">
+      <a href="{% url 'admin:index' %}" target="_blank">Админка ↗</a>
+      <a href="{% url 'portal:dashboard' %}" target="_blank">Кабинет арендатора ↗</a>
+    </div>
+
+    <div class="sidebar-user">
+      <div class="sidebar-user-name">{{ user.get_full_name|default:user.username }}</div>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button class="sidebar-logout" type="submit">Выйти</button>
+      </form>
+    </div>
+  </aside>
+
+  <main class="manage-main">
+    {% if messages %}
+      <div class="messages">
+        {% for message in messages %}
+          <div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

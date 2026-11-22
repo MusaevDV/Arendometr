@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% load money %}
+{% block title %}Начисление за {{ accrual.period|date:"F Y" }} — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="link muted" href="{% url 'portal:accruals' %}">← Все начисления</a>
+    <h1>Начисление за {{ accrual.period|date:"F Y" }}</h1>
+    <p class="muted">Договор № {{ accrual.contract.number }} · {{ accrual.contract.premises.building.name }}, помещение {{ accrual.contract.premises.number }} · создано {{ accrual.created_at|date:"d.m.Y H:i" }}</p>
+  </div>
+  <span class="badge badge-{{ accrual.status }}">{{ accrual.get_status_display }}</span>
+</div>
+
+<div class="stats">
+  <div class="stat"><span class="stat-label">Аренда</span><span class="stat-value">{{ accrual.rent_amount|money }} ₽</span></div>
+  <div class="stat"><span class="stat-label">Оборудование</span><span class="stat-value">{{ accrual.equipment_amount|money }} ₽</span></div>
+  <div class="stat"><span class="stat-label">Коммунальные</span><span class="stat-value">{{ accrual.utilities_amount|money }} ₽</span></div>
+  <div class="stat"><span class="stat-label">Итого</span><span class="stat-value">{{ accrual.total_amount|money }} ₽</span></div>
+  <div class="stat {% if accrual.debt > 0 %}stat-warn{% endif %}"><span class="stat-label">К оплате</span><span class="stat-value">{{ accrual.debt|money }} ₽</span></div>
+</div>
+
+<section class="card table-card">
+  <table class="table">
+    <thead>
+      <tr><th>Наименование</th><th class="num">Кол-во</th><th>Ед.</th><th class="num">Цена</th><th class="num">Сумма</th></tr>
+    </thead>
+    <tbody>
+      {% for line in accrual.lines.all %}
+      <tr>
+        <td>{{ line.description }}</td>
+        <td class="num">{{ line.quantity|floatformat:"-3" }}</td>
+        <td>{{ line.unit }}</td>
+        <td class="num">{{ line.unit_price|floatformat:"-4" }}</td>
+        <td class="num">{{ line.amount|money }} ₽</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr><td colspan="4" class="num"><strong>Итого</strong></td><td class="num"><strong>{{ accrual.total_amount|money }} ₽</strong></td></tr>
+      <tr><td colspan="4" class="num">Оплачено</td><td class="num">{{ accrual.paid_amount|money }} ₽</td></tr>
+      <tr><td colspan="4" class="num"><strong>К оплате</strong></td><td class="num"><strong>{{ accrual.debt|money }} ₽</strong></td></tr>
+    </tfoot>
+  </table>
+</section>
+
+{% if accrual.payments.all %}
+<h2 class="section-title">Оплаты</h2>
+<div class="card table-card">
+  <table class="table">
+    <thead><tr><th>Дата</th><th class="num">Сумма</th><th>Назначение</th></tr></thead>
+    <tbody>
+      {% for payment in accrual.payments.all %}
+      <tr><td>{{ payment.paid_on|date:"d.m.Y" }}</td><td class="num">{{ payment.amount|money }} ₽</td><td>{{ payment.purpose|default:"—" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="grid grid-2">
+  <section class="card">
+    <h2 class="card-title">Закрывающие документы</h2>
+    {% if documents %}
+      <ul class="plain-list">
+        {% for document in documents %}
+          <li>
+            <a class="link" href="{% url 'portal:document_view' document.pk %}" target="_blank">{{ document.get_kind_display }} № {{ document.number }}</a>
+            <span class="muted">от {{ document.doc_date|date:"d.m.Y" }} · {{ document.total_amount|money }} ₽</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% elif accrual.contract.needs_closing_documents %}
+      <p class="muted">Документы ещё не сформированы арендодателем.</p>
+    {% else %}
+      <p class="muted">Для договора с физлицом закрывающие документы не формируются.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Сообщить об оплате</h2>
+    <p class="muted small">Арендодатель увидит платёж в панели и сверит его с выпиской.</p>
+    <form method="post" action="{% url 'portal:payment_create' %}" class="form">
+      {% csrf_token %}
+      <input type="hidden" name="accrual" value="{{ accrual.pk }}">
+      <label class="field">
+        <span>Сумма, ₽</span>
+        <input type="number" name="amount" step="0.01" min="0.01" value="{{ accrual.debt }}" required>
+      </label>
+      <button class="btn btn-primary" type="submit">Сообщить об оплате</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

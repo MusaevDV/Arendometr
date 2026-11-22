@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load money %}
+{% block title %}Закрывающие документы — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Закрывающие документы</h1>
+    <p class="muted">УПД и счета на оплату. Формируются для договоров с ИП и юрлицами; по договору с физлицом документы не требуются.</p>
+  </div>
+</div>
+
+{% if documents %}
+<div class="card table-card">
+  <table class="table">
+    <thead>
+      <tr><th>Документ</th><th>Номер</th><th>Дата</th><th>Период</th><th class="num">Сумма</th><th class="num">в т.ч. НДС</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for document in documents %}
+      <tr>
+        <td>{{ document.get_kind_display }}</td>
+        <td>{{ document.number }}</td>
+        <td>{{ document.doc_date|date:"d.m.Y" }}</td>
+        <td>{{ document.accrual.period|date:"F Y" }}</td>
+        <td class="num">{{ document.total_amount|money }} ₽</td>
+        <td class="num">{{ document.vat_amount|money }} ₽</td>
+        <td><a class="btn btn-small" href="{% url 'portal:document_view' document.pk %}" target="_blank">Открыть</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card empty">Документов пока нет.</div>
+{% endif %}
+{% endblock %}

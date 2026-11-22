@@ -1,0 +1,86 @@
+{% extends "manage/base.html" %}
+{% block title %}Новое начисление — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="link muted" href="{% url 'manage:accruals' %}">← Все начисления</a>
+    <h1>Новое начисление</h1>
+    <p class="muted">Вручную — только аренда, или автоматически — с оборудованием и коммунальными по показаниям</p>
+  </div>
+</div>
+
+<form method="post" class="card form" style="max-width:680px">
+  {% csrf_token %}
+
+  <label class="field">
+    <span>Договор</span>
+    <select name="contract" id="id_contract" required>
+      <option value="">— выберите договор —</option>
+      {% for contract in contracts %}
+        <option value="{{ contract.pk }}"
+                data-rent="{{ contract.monthly_rent }}"
+                data-label="№ {{ contract.number }} · {{ contract.tenant.display_name }}"
+                {% if selected_contract == contract.pk|stringformat:"s" %}selected{% endif %}>
+          № {{ contract.number }} · {{ contract.tenant.display_name }} · {{ contract.premises.building.name }}, пом. {{ contract.premises.number }}
+        </option>
+      {% endfor %}
+    </select>
+  </label>
+
+  <label class="field">
+    <span>Месяц</span>
+    <input type="month" name="period" value="{{ period|date:'Y-m' }}" required>
+  </label>
+
+  <div class="field">
+    <span>Режим</span>
+    <label class="radio"><input type="radio" name="mode" value="manual" checked> Только аренда (вручную)</label>
+    <label class="radio"><input type="radio" name="mode" value="auto"> Полный расчёт: аренда + оборудование + коммунальные по показаниям</label>
+  </div>
+
+  <label class="field" id="rent-field">
+    <span>Сумма аренды за месяц, ₽</span>
+    <input type="text" inputmode="decimal" name="rent_amount" id="id_rent_amount" placeholder="Подставится из договора">
+    <small class="muted" id="rent-hint">Выберите договор — сумма подставится автоматически.</small>
+  </label>
+
+  <label class="field">
+    <span>Примечание</span>
+    <input type="text" name="note" maxlength="255" placeholder="Необязательно">
+  </label>
+
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">Создать начисление</button>
+    <a class="btn" href="{% url 'manage:accruals' %}">Отмена</a>
+  </div>
+</form>
+
+<script>
+  const contractSelect = document.getElementById('id_contract');
+  const rentField = document.getElementById('rent-field');
+  const rentInput = document.getElementById('id_rent_amount');
+  const rentHint = document.getElementById('rent-hint');
+  const modeInputs = document.querySelectorAll('input[name="mode"]');
+
+  function syncMode() {
+    const mode = document.querySelector('input[name="mode"]:checked').value;
+    rentField.style.display = mode === 'manual' ? '' : 'none';
+    rentInput.required = mode === 'manual';
+  }
+
+  function syncContract() {
+    const option = contractSelect.selectedOptions[0];
+    if (!option || !option.value) {
+      rentHint.textContent = 'Выберите договор — сумма подставится автоматически.';
+      return;
+    }
+    rentInput.value = option.dataset.rent || '';
+    rentHint.textContent = 'По договору: ' + (option.dataset.rent || '0') + ' ₽/мес. Можно изменить.';
+  }
+
+  contractSelect.addEventListener('change', syncContract);
+  modeInputs.forEach((input) => input.addEventListener('change', syncMode));
+  syncContract();
+  syncMode();
+</script>
+{% endblock %}

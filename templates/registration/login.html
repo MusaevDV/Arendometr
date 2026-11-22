@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Вход — Арендометр{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <div class="card login-card">
+    <h1 class="login-title">Аренд<span>о</span>метр</h1>
+    <p class="muted">Личный кабинет арендатора</p>
+
+    {% if form.errors %}
+      <div class="alert alert-error">Неверный логин или пароль.</div>
+    {% endif %}
+
+    <form method="post" class="form">
+      {% csrf_token %}
+      <label class="field">
+        <span>Логин</span>
+        <input type="text" name="username" autofocus autocomplete="username" required>
+      </label>
+      <label class="field">
+        <span>Пароль</span>
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="btn btn-primary btn-block" type="submit">Войти</button>
+    </form>
+    <p class="muted small">Доступ выдаёт арендодатель. Арендодателю — <a href="{% url 'admin:index' %}">панель управления</a>.</p>
+  </div>
+</div>
+{% endblock %}

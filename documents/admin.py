@@ -1,0 +1,31 @@
+from django.contrib import admin, messages
+from django.core.files.base import ContentFile
+from django.utils.html import format_html
+
+from .models import ClosingDocument
+from .services import render_document
+
+
+@admin.register(ClosingDocument)
+class ClosingDocumentAdmin(admin.ModelAdmin):
+    list_display = ("number", "kind", "accrual", "doc_date", "total_amount", "vat_amount", "file_link")
+    list_filter = ("kind", "doc_date")
+    search_fields = ("number", "accrual__contract__number", "accrual__contract__tenant__name")
+    date_hierarchy = "doc_date"
+    readonly_fields = ("created_at", "file_link")
+    actions = ("regenerate",)
+
+    @admin.display(description="Файл")
+    def file_link(self, obj):
+        if obj.file:
+            return format_html('<a href="{}" target="_blank">Открыть</a>', obj.file.url)
+        return "—"
+
+    @admin.action(description="Перегенерировать документы")
+    def regenerate(self, request, queryset):
+        for document in queryset.select_related(
+            "accrual__contract__tenant", "accrual__contract__premises__building__landlord"
+        ):
+            html = render_document(document)
+            document.file.save(f"{document.number}.html", ContentFile(html.encode("utf-8")), save=True)
+        self.message_user(request, f"Перегенерировано: {queryset.count()}.", level=messages.SUCCESS)

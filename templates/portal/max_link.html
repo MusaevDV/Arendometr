@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}MAX-бот — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>MAX-бот</h1>
+    <p class="muted">Начисления, показания и документы в мессенджере</p>
+  </div>
+</div>
+
+<section class="card">
+  {% if url %}
+    <label class="field">
+      <span>Ваша ссылка</span>
+      <input id="max-link" type="text" readonly value="{{ url }}">
+    </label>
+    <div class="quick-actions">
+      <button class="btn btn-primary" type="button"
+              onclick="navigator.clipboard.writeText(document.getElementById('max-link').value)">
+        Скопировать
+      </button>
+      <a class="btn" href="{{ url }}" target="_blank" rel="noopener">Открыть в MAX</a>
+    </div>
+    <p class="muted small">Ссылка действует до {{ expires_at|date:"d.m.Y H:i" }} и срабатывает один раз.</p>
+  {% elif linked %}
+    <p>Бот уже привязан к вашему аккаунту. Откройте MAX и напишите боту.</p>
+  {% else %}
+    <p>Получите персональную ссылку и откройте её в MAX. Пароль вводить не нужно.</p>
+    <form method="post">
+      {% csrf_token %}
+      <button class="btn btn-primary" type="submit">Получить ссылку</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

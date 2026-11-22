@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>УПД № {{ document.number }} от {{ document.doc_date|date:"d.m.Y" }}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #eef1f4; font: 11px/1.4 "Times New Roman", Georgia, serif; color: #000; }
+  .sheet { max-width: 210mm; min-height: 290mm; margin: 0 auto; background: #fff; padding: 14mm 12mm; box-shadow: 0 2px 14px rgba(0,0,0,.12); }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  .sub { font-size: 10px; color: #333; margin-bottom: 10px; }
+  .status { border: 1px solid #000; padding: 4px 8px; display: inline-block; font-size: 10px; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  .req td { padding: 2px 4px; vertical-align: top; font-size: 10.5px; }
+  .req td:first-child { width: 120px; color: #333; }
+  .req { margin-bottom: 12px; }
+  .items th, .items td { border: 1px solid #000; padding: 3px 4px; font-size: 9.5px; vertical-align: top; }
+  .items th { background: #f0f0f0; text-align: center; font-weight: bold; }
+  .items .num { text-align: right; white-space: nowrap; }
+  .items .center { text-align: center; }
+  .totals td { font-size: 10px; padding: 2px 4px; }
+  .sign { margin-top: 18px; font-size: 10px; }
+  .sign table td { padding: 2px 4px; }
+  .sign .line { border-bottom: 1px solid #000; display: inline-block; min-width: 150px; }
+  .muted { color: #555; }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .sheet { box-shadow: none; max-width: none; padding: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <h1>Универсальный передаточный документ</h1>
+  <div class="sub">Приложение № 1 к постановлению Правительства РФ от 26.12.2011 № 1137 (в ред. от 24.01.2025)</div>
+  <div class="status">Статус: 1 — счёт-фактура и передаточный документ (акт)</div>
+
+  <table class="req">
+    <tr><td>Продавец:</td><td><strong>{{ landlord.name|default:"—" }}</strong>{% if landlord.inn %}, ИНН {{ landlord.inn }}{% endif %}{% if landlord.kpp %}, КПП {{ landlord.kpp }}{% endif %}{% if landlord.legal_address %}, {{ landlord.legal_address }}{% endif %}</td></tr>
+    <tr><td>Покупатель:</td><td><strong>{{ tenant.name }}</strong>{% if tenant.inn %}, ИНН {{ tenant.inn }}{% endif %}{% if tenant.kpp %}, КПП {{ tenant.kpp }}{% endif %}{% if tenant.address %}, {{ tenant.address }}{% endif %}</td></tr>
+    <tr><td>Договор:</td><td>№ {{ contract.number }} от {{ contract.signed_on|date:"d.m.Y" }}</td></tr>
+    <tr><td>Период оказания услуг:</td><td>{{ accrual.period|date:"F Y" }}</td></tr>
+    <tr><td>Документ №:</td><td>{{ document.number }} от {{ document.doc_date|date:"d.m.Y" }}</td></tr>
+  </table>
+
+  <table class="items">
+    <thead>
+      <tr>
+        <th style="width:26px">№<br>п/п</th>
+        <th>Наименование товара (описание выполненных работ, оказанных услуг)</th>
+        <th style="width:38px">Ед. изм.</th>
+        <th style="width:60px">Кол-во</th>
+        <th style="width:70px">Цена, ₽</th>
+        <th style="width:76px">Стоимость, ₽</th>
+        <th style="width:52px">Ставка НДС</th>
+        <th style="width:70px">Сумма НДС, ₽</th>
+        <th style="width:86px">Стоимость с НДС, ₽</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for line in lines %}
+      <tr>
+        <td class="center">{{ forloop.counter }}</td>
+        <td>{{ line.description }}</td>
+        <td class="center">{{ line.unit|default:"—" }}</td>
+        <td class="num">{{ line.quantity|floatformat:"-3" }}</td>
+        <td class="num">{{ line.unit_price|floatformat:"-4" }}</td>
+        <td class="num">{{ line.amount|floatformat:2 }}</td>
+        <td class="center">{% if vat_rate %}{{ vat_rate }}%{% else %}без НДС{% endif %}</td>
+        <td class="num">{% if vat_rate %}{{ vat_amount|floatformat:2 }}{% else %}—{% endif %}</td>
+        <td class="num">{{ line.amount|floatformat:2 }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="5" class="num"><strong>Всего к оплате</strong></td>
+        <td class="num"><strong>{{ accrual.total_amount|floatformat:2 }}</strong></td>
+        <td class="center">{% if vat_rate %}Итого НДС{% endif %}</td>
+        <td class="num">{% if vat_rate %}{{ vat_amount|floatformat:2 }}{% else %}—{% endif %}</td>
+        <td class="num"><strong>{{ accrual.total_amount|floatformat:2 }}</strong></td>
+      </tr>
+    </tfoot>
+  </table>
+
+  <p class="muted" style="margin-top:6px;font-size:9px">
+    Всего наименований {{ lines|length }}, на сумму {{ accrual.total_amount|floatformat:2 }} руб.
+    {% if vat_rate %}В том числе НДС {{ vat_rate }}% — {{ vat_amount|floatformat:2 }} руб.{% else %}НДС не облагается.{% endif %}
+  </p>
+
+  <div class="sign">
+    <table>
+      <tr>
+        <td style="width:50%">Индивидуальный предприниматель<br>или руководитель организации</td>
+        <td><span class="line">&nbsp;</span> / {{ landlord.name|default:"" }} /</td>
+      </tr>
+      <tr>
+        <td>Главный бухгалтер</td>
+        <td><span class="line">&nbsp;</span> / &nbsp; /</td>
+      </tr>
+      <tr>
+        <td>Услуги оказаны, документ принят</td>
+        <td><span class="line">&nbsp;</span> / {{ tenant.display_name }} /</td>
+      </tr>
+    </table>
+  </div>
+</div>
+</body>
+</html>

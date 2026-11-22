@@ -1,0 +1,218 @@
+# Карта страниц «Арендометра»
+
+Документ описывает все страницы приложения: текущие маршруты, права доступа,
+названия шаблонов и запланированный интерфейс арендодателя вместо Django-админки.
+
+Легенда статусов: **работает** — реализовано и покрыто тестами; **план** — согласовано,
+но ещё не сделано.
+
+## Главная страница
+
+Главной страницы «вообще» нет — приложение делит вход по роли:
+
+| Кто | Главная страница | URL | Имя маршрута | Статус |
+|---|---|---|---|---|
+| Арендатор | **«Личный кабинет»** | `/` | `portal:dashboard` | работает |
+| Арендодатель (сейчас) | **«Панель арендодателя»** — стартовая страница Django-админки | `/admin/` | `admin:index` | работает |
+| Арендодатель | **«Панель управления»** — дашборд арендодателя | `/manage/` | `manage:dashboard` | работает |
+
+То есть «главная» для арендатора называется **«Личный кабинет»**, для арендодателя —
+**«Панель управления»** (`/manage/`). Django-админка (`/admin/`) остаётся как
+расширенный справочник и для операций, которых пока нет в панели.
+
+Логин общий: `/login/`. После входа Django ведёт на `LOGIN_REDIRECT_URL = portal:dashboard`;
+арендодатель с этой страницы переадресуется в `/admin/` (а после внедрения UI — в `/manage/`).
+
+## Дерево маршрутов
+
+### Сейчас
+
+```
+/manage/                       Панель управления (арендодатель)
+├── /manage/readings/          Показания: массовый ввод за месяц
+├── /manage/accruals/          Начисления
+│   ├── /manage/accruals/new/  Новое начисление (вручную или расчётом)
+│   └── /manage/accruals/<id>/ Карточка: строки, оплаты, документы
+└── /manage/documents/<id>/    Закрывающий документ (HTML)
+
+/                              Личный кабинет (арендатор)
+├── /contracts/                Мои договоры
+│   └── /contracts/<id>/       Договор: условия, планы, счётчики, начисления
+├── /accruals/                 Начисления
+│   └── /accruals/<id>/        Начисление: строки, оплаты, документы, «сообщить об оплате»
+├── /readings/                 Показания счётчиков
+│   └── /readings/new/         Передать показания
+├── /documents/                Закрывающие документы
+│   └── /documents/<id>/       Документ (HTML, печать/сохранение в PDF)
+└── /payments/                 POST-приём сообщения об оплате (не отдельная страница)
+
+/login/                        Вход
+/logout/                       Выход (POST)
+/admin/                        Панель арендодателя (Django-админка)
+/admin/login/                  Вход в админку
+/healthz/                      Проверка живости (JSON, для Docker healthcheck)
+/media/<path>                  Планы и файлы документов (в Docker — SERVE_MEDIA=1)
+/static/<path>                 CSS и статика (WhiteNoise)
+```
+
+### Интерфейс арендодателя: полная карта
+
+Реализованы: дашборд, показания и начисления (список, создание, карточка,
+выставление). Остальные разделы ниже — план; пока они доступны в админке.
+
+```
+/manage/                       Панель управления (главная арендодателя)
+├── /manage/buildings/         Здания: список
+│   ├── /manage/buildings/new/         Новое здание
+│   ├── /manage/buildings/<id>/        Карточка: помещения, план, доля загрузки
+│   └── /manage/buildings/<id>/edit/   Редактирование
+├── /manage/premises/          Помещения: список и создание
+│   ├── /manage/premises/new/          Новое помещение
+│   └── /manage/premises/<id>/edit/    Редактирование (площадь, план)
+├── /manage/tenants/           Арендаторы
+│   ├── /manage/tenants/new/           Новый арендатор
+│   ├── /manage/tenants/<id>/          Карточка + «создать учётную запись»
+│   └── /manage/tenants/<id>/edit/     Редактирование
+├── /manage/contracts/         Договоры
+│   ├── /manage/contracts/new/         Новый договор (живой расчёт доли и аренды)
+│   ├── /manage/contracts/<id>/        Карточка договора
+│   └── /manage/contracts/<id>/edit/   Редактирование
+├── /manage/services/          Услуги и тарифы здания
+│   ├── /manage/services/new/          Новая услуга
+│   └── /manage/services/<id>/edit/    Редактирование
+├── /manage/meters/            Счётчики (индивидуальные и общедомовые)
+│   ├── /manage/meters/new/            Новый счётчик
+│   └── /manage/meters/<id>/edit/      Редактирование
+├── /manage/readings/          Показания: массовый ввод за месяц
+├── /manage/accruals/          Начисления по периодам
+│   ├── /manage/accruals/generate/     Сформировать за месяц
+│   ├── /manage/accruals/<id>/         Карточка начисления
+│   └── /manage/accruals/<id>/issue/   POST: выставить + документы
+├── /manage/payments/          Оплаты
+│   └── /manage/payments/new/          Внести оплату
+└── /manage/documents/         Закрывающие документы (список, открыть)
+```
+
+## Текущие страницы арендатора
+
+| № | Название | URL | Имя маршрута | Шаблон | Доступ | Статус |
+|---|---|---|---|---|---|---|
+| 1 | Личный кабинет | `/` | `portal:dashboard` | `portal/dashboard.html` | арендатор | работает |
+| 2 | Мои договоры | `/contracts/` | `portal:contracts` | `portal/contracts.html` | арендатор | работает |
+| 3 | Договор | `/contracts/<id>/` | `portal:contract_detail` | `portal/contract_detail.html` | арендатор, только свой | работает |
+| 4 | Начисления | `/accruals/` | `portal:accruals` | `portal/accruals.html` | арендатор | работает |
+| 5 | Начисление | `/accruals/<id>/` | `portal:accrual_detail` | `portal/accrual_detail.html` | арендатор, только своё | работает |
+| 6 | Показания счётчиков | `/readings/` | `portal:readings` | `portal/readings.html` | арендатор | работает |
+| 7 | Передать показания | `/readings/new/` | `portal:reading_create` | `portal/reading_form.html` | арендатор | работает |
+| 8 | Закрывающие документы | `/documents/` | `portal:documents` | `portal/documents.html` | арендатор | работает |
+| 9 | Документ (просмотр) | `/documents/<id>/` | `portal:document_view` | `documents/upd.html`, `documents/invoice.html` | арендатор, только свой | работает |
+
+Правило изоляции: все выборки в кабинете фильтруются по `request.user.tenant`,
+чужой договор/начисление/документ отдаёт 404.
+
+На главной странице кабинета видны «Начислено всего», «Оплачено» и
+«Задолженность»; в карточке договора — день начисления, дата ближайшего
+начисления и привязанное оборудование. Долг появляется автоматически: сервис
+`scheduler` раз в минуту проверяет день начисления из договора и создаёт
+начисление за текущий месяц. Аренда оборудования выводится отдельной колонкой
+в начислениях и отдельной строкой в карточке начисления и документах.
+
+## Текущие служебные и общие страницы
+
+| № | Название | URL | Имя маршрута | Доступ | Статус |
+|---|---|---|---|---|---|
+| 10 | Вход | `/login/` | `login` | аноним | работает |
+| 11 | Выход | `/logout/` | `logout` | авторизованный (POST) | работает |
+| 12 | Проверка живости | `/healthz/` | `healthz` | сервис | работает |
+| 13 | Файлы планов/документов | `/media/<path>` | — | по ссылке из кабинета | работает |
+| 14 | Сообщить об оплате | `/payments/` | `portal:payment_create` | арендатор (POST) | работает |
+
+## Текущая админка арендодателя
+
+Пока интерфейс арендодателя — Django-админка. Разделы:
+
+| Раздел | URL | Модели |
+|---|---|---|
+| Главная админки | `/admin/` | сводка |
+| Арендодатели | `/admin/buildings/landlord/` | `Landlord` |
+| Здания | `/admin/buildings/building/` | `Building` + помещения inline |
+| Помещения | `/admin/buildings/premises/` | `Premises` |
+| Арендаторы | `/admin/contracts/tenant/` | `Tenant`, действие «Создать учётную запись» |
+| Договоры | `/admin/contracts/contract/` | `Contract`, inline «Оборудование в договоре», действие «Начислить за прошлый месяц» |
+| Оборудование | `/admin/equipment/equipment/` | `Equipment` |
+| Оборудование в договорах | `/admin/equipment/contractequipment/` | `ContractEquipment` |
+| Услуги | `/admin/metering/utilityservice/` | `UtilityService` |
+| Счётчики | `/admin/metering/meter/` | `Meter` |
+| Показания счётчиков | `/admin/metering/meterreading/` | `MeterReading` |
+| Общедомовые счётчики | `/admin/metering/buildingmeter/` | `BuildingMeter` |
+| Показания общедомовых | `/admin/metering/buildingmeterreading/` | `BuildingMeterReading` |
+| Начисления по зданию | `/admin/metering/servicecharge/` | `ServiceCharge` |
+| Начисления | `/admin/billing/accrual/` | `Accrual`, действия «Пересчитать», «Выставить и сформировать документы» |
+| Оплаты | `/admin/billing/payment/` | `Payment` |
+| Документы | `/admin/documents/closingdocument/` | `ClosingDocument` |
+| Пользователи | `/admin/accounts/user/` | `User` (роль, телефон) |
+
+## Страницы арендодателя: реализованы 15, 37–41, остальные — план
+
+| № | Название | URL | Имя маршрута | Назначение |
+|---|---|---|---|---|
+| 15 | Панель управления | `/manage/` | `manage:dashboard` | **работает:** загрузка площадей, начисления за месяц, долги, последние показания |
+| 16 | Здания | `/manage/buildings/` | `manage:buildings` | список зданий и загрузки |
+| 17 | Новое здание | `/manage/buildings/new/` | `manage:building_create` | адрес, общая площадь, план |
+| 18 | Карточка здания | `/manage/buildings/<id>/` | `manage:building_detail` | помещения, услуги, счётчики, договоры |
+| 19 | Редактирование здания | `/manage/buildings/<id>/edit/` | `manage:building_edit` | — |
+| 20 | Помещения | `/manage/premises/` | `manage:premises` | список помещений и долей |
+| 21 | Новое помещение | `/manage/premises/new/` | `manage:premise_create` | номер, этаж, площадь, план |
+| 22 | Редактирование помещения | `/manage/premises/<id>/edit/` | `manage:premise_edit` | — |
+| 23 | Арендаторы | `/manage/tenants/` | `manage:tenants` | список, тип (физлицо/ИП/ООО) |
+| 24 | Новый арендатор | `/manage/tenants/new/` | `manage:tenant_create` | реквизиты |
+| 25 | Карточка арендатора | `/manage/tenants/<id>/` | `manage:tenant_detail` | договоры, доступ в кабинет, «создать учётную запись» |
+| 26 | Редактирование арендатора | `/manage/tenants/<id>/edit/` | `manage:tenant_edit` | — |
+| 27 | Договоры | `/manage/contracts/` | `manage:contracts` | список, фильтры по зданию/статусу |
+| 28 | Новый договор | `/manage/contracts/new/` | `manage:contract_create` | площадь, ставка, живой расчёт доли |
+| 29 | Карточка договора | `/manage/contracts/<id>/` | `manage:contract_detail` | условия, начисления, документы |
+| 30 | Редактирование договора | `/manage/contracts/<id>/edit/` | `manage:contract_edit` | — |
+| 31 | Услуги | `/manage/services/` | `manage:services` | тарифы, способ распределения |
+| 32 | Новая услуга | `/manage/services/new/` | `manage:service_create` | по счётчику / по доле |
+| 33 | Редактирование услуги | `/manage/services/<id>/edit/` | `manage:service_edit` | — |
+| 34 | Счётчики | `/manage/meters/` | `manage:meters` | индивидуальные и общедомовые |
+| 35 | Новый счётчик | `/manage/meters/new/` | `manage:meter_create` | — |
+| 36 | Редактирование счётчика | `/manage/meters/<id>/edit/` | `manage:meter_edit` | — |
+| 37 | Массовый ввод показаний | `/manage/readings/` | `manage:readings` | **работает:** индивидуальные и общедомовые счётчики, фильтр по услуге |
+| 38 | Начисления | `/manage/accruals/` | `manage:accruals` | **работает:** по периодам, суммы, долги |
+| 39 | Создание начисления | `/manage/accruals/new/` | `manage:accrual_create` | **работает:** вручную (только аренда) или полный расчёт по показаниям |
+| 40 | Карточка начисления | `/manage/accruals/<id>/` | `manage:accrual_detail` | **работает:** строки, оплаты, документы, действия |
+| 41 | Выставить начисление | `/manage/accruals/<id>/issue/` | `manage:accrual_issue` | **работает:** POST: статус + УПД/счёт |
+| 42 | Оплаты | `/manage/payments/` | `manage:payments` | реестр оплат и задолженностей |
+| 43 | Новая оплата | `/manage/payments/new/` | `manage:payment_create` | договор, сумма, дата |
+| 44 | Документы | `/manage/documents/` | `manage:documents` | УПД и счета, открыть/скачать |
+
+## Права доступа
+
+| Роль | Что доступно | Куда ведёт вход |
+|---|---|---|
+| Аноним | `/login/`, `/healthz/`, `/media/` по прямой ссылке | `/login/` |
+| Арендатор | `/`, `/contracts/…`, `/accruals/…`, `/readings/…`, `/documents/…`, `/payments/` (POST) | `/` |
+| Арендодатель | `/manage/` (дашборд, показания, начисления), `/admin/` (полный справочник) | `/manage/` |
+| Сервис | `/healthz/`, `/media/`, `/static/` | — |
+
+Доступ к `/manage/` — только пользователям с ролью `landlord`; арендатор,
+зашедший на `/manage/`, получает редирект в свой кабинет (или 403).
+Суперпользователь видит и админку, и `/manage/`.
+
+## Соглашения по именам
+
+* Пространство имён кабинета: `portal:` — `reverse("portal:accrual_detail", args=[pk])`.
+* Пространство имён нового интерфейса арендодателя: `manage:`.
+* Шаблоны кабинета: `templates/portal/*.html`; интерфейса арендодателя — `templates/manage/*.html`.
+* Базовые шаблоны: `templates/base.html` (кабинет), `templates/manage/base.html` (панель
+  с сайдбаром).
+* URL-имена: список — существительное во множественном (`contracts`), карточка —
+  `contract_detail`, форма — `contract_create` / `contract_edit`, действие — глагол
+  (`accrual_issue`).
+
+## Что считается «главной» в навигации
+
+* Кабинет арендатора: логотип и пункт «Личный кабинет» ведут на `/`.
+* Панель арендодателя: логотип и пункт «Панель управления» ведут на `/manage/`.
+* Хлебные крошки на внутренних страницах: `Панель управления / Здания / БЦ «Меридиан»`.

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% load money %}
+{% block title %}Договоры — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Мои договоры</h1>
+</div>
+{% if contracts %}
+<div class="grid">
+  {% for contract in contracts %}
+  <article class="card contract-card">
+    <div class="contract-head">
+      <div>
+        <span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span>
+        <h2>№ {{ contract.number }}</h2>
+      </div>
+      <span class="muted">{{ contract.starts_on|date:"d.m.Y" }}{% if contract.ends_on %} — {{ contract.ends_on|date:"d.m.Y" }}{% endif %}</span>
+    </div>
+    <p class="contract-object">{{ contract.premises.building.name }}, помещение {{ contract.premises.number }}</p>
+    <dl class="facts">
+      <div><dt>Площадь</dt><dd>{{ contract.area|floatformat:2 }} м²</dd></div>
+      <div><dt>Доля в здании</dt><dd>{{ contract.share_percent }}%</dd></div>
+      <div><dt>Аренда в месяц</dt><dd>{{ contract.monthly_rent|money }} ₽</dd></div>
+      <div><dt>Документы</dt><dd>{% if contract.needs_closing_documents %}УПД и счёт{% else %}не требуются{% endif %}</dd></div>
+    </dl>
+    <a class="link" href="{% url 'portal:contract_detail' contract.pk %}">Подробнее →</a>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">Договоров нет.</div>
+{% endif %}
+{% endblock %}

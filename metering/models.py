@@ -1,0 +1,274 @@
+from decimal import Decimal
+
+from django.core.validators import MinValueValidator
+from django.db import models
+from django.utils import timezone
+
+
+class UtilityService(models.Model):
+    """Коммунальная услуга здания.
+
+    Способ распределения:
+    * METER — по показаниям счётчиков в помещениях (электричество, газ, вода);
+    * AREA_SHARE — общая стоимость по зданию × коэффициент занимаемой площади
+      (отопление, если счётчиков нет).
+    """
+
+    class Kind(models.TextChoices):
+        ELECTRICITY = "electricity", "Электричество"
+        GAS = "gas", "Газ"
+        HEATING = "heating", "Отопление"
+        WATER = "water", "Вода"
+        OTHER = "other", "Прочее"
+
+    class Allocation(models.TextChoices):
+        METER = "meter", "По счётчику"
+        AREA_SHARE = "area_share", "По доле площади"
+
+    building = models.ForeignKey(
+        "buildings.Building", verbose_name="Здание", on_delete=models.CASCADE, related_name="services"
+    )
+    kind = models.CharField("Вид услуги", max_length=20, choices=Kind.choices)
+    name = models.CharField("Название в документах", max_length=150)
+    allocation = models.CharField(
+        "Распределение", max_length=20, choices=Allocation.choices, default=Allocation.METER
+    )
+    unit = models.CharField("Единица измерения", max_length=20, default="кВт·ч")
+    tariff = models.DecimalField(
+        "Тариф, ₽ за единицу", max_digits=12, decimal_places=4, default=Decimal("0"),
+        help_text="Для распределения по счётчику",
+    )
+    is_active = models.BooleanField("Активна", default=True)
+
+    class Meta:
+        verbose_name = "Коммунальная услуга"
+        verbose_name_plural = "Коммунальные услуги"
+        ordering = ("building", "kind", "name")
+        constraints = [
+            models.UniqueConstraint(fields=["building", "name"], name="uniq_service_name"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.building.name})"
+
+    @property
+    def is_metered(self) -> bool:
+        return self.allocation == self.Allocation.METER
+
+
+class Meter(models.Model):
+    """Индивидуальный счётчик в помещении."""
+
+    premises = models.ForeignKey(
+        "buildings.Premises", verbose_name="Помещение", on_delete=models.CASCADE, related_name="meters"
+    )
+    service = models.ForeignKey(
+        UtilityService, verbose_name="Услуга", on_delete=models.PROTECT, related_name="meters"
+    )
+    serial_number = models.CharField("Серийный номер", max_length=64)
+    initial_value = models.DecimalField(
+        "Начальные показания", max_digits=14, decimal_places=3, default=Decimal("0")
+    )
+    installed_on = models.DateField("Дата установки", null=True, blank=True)
+    verified_until = models.DateField("Поверка до", null=True, blank=True)
+    is_active = models.BooleanField("Активен", default=True)
+
+    class Meta:
+        verbose_name = "Счётчик"
+        verbose_name_plural = "Счётчики"
+        ordering = ("premises", "service", "serial_number")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["premises", "service", "serial_number"], name="uniq_meter_serial"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.service.name} — {self.serial_number}"
+
+    def clean(self):
+        if self.service_id and self.premises_id:
+            if self.service.building_id != self.premises.building_id:
+                from django.core.exceptions import ValidationError
+
+                raise ValidationError("Услуга и помещение должны относиться к одному зданию.")
+
+
+class MeterReading(models.Model):
+    """Показание счётчика за месяц."""
+
+    meter = models.ForeignKey(
+        Meter, verbose_name="Счётчик", on_delete=models.CASCADE, related_name="readings"
+    )
+    period = models.DateField("Период", help_text="Первое число месяца")
+    value = models.DecimalField(
+        "Показания", max_digits=14, decimal_places=3, validators=[MinValueValidator(Decimal("0"))]
+    )
+    taken_on = models.DateField("Дата снятия", default=timezone.localdate)
+    submitted_by = models.ForeignKey(
+        "accounts.User", verbose_name="Кто внёс", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="submitted_readings",
+    )
+    note = models.CharField("Примечание", max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = "Показание счётчика"
+        verbose_name_plural = "Показания счётчиков"
+        ordering = ("meter", "-period")
+        constraints = [
+            models.UniqueConstraint(fields=["meter", "period"], name="uniq_reading_period"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.meter} за {self.period:%m.%Y}: {self.value}"
+
+    @property
+    def previous_reading(self):
+        return (
+            MeterReading.objects.filter(meter=self.meter, period__lt=self.period)
+            .order_by("-period")
+            .first()
+        )
+
+    @property
+    def consumption(self):
+        """Расход за период.
+
+        База — предыдущее показание, а для первого месяца — начальные показания
+        счётчика (фиксируются при передаче помещения арендатору).
+        """
+        previous = self.previous_reading
+        base = previous.value if previous is not None else self.meter.initial_value
+        return self.value - base
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if self.period and self.period.day != 1:
+            raise ValidationError({"period": "Период указывается первым числом месяца."})
+        if self.meter_id and self.value is not None:
+            previous = (
+                MeterReading.objects.filter(meter=self.meter, period__lt=self.period)
+                .exclude(pk=self.pk)
+                .order_by("-period")
+                .first()
+            )
+            base = previous.value if previous else self.meter.initial_value
+            if self.value < base:
+                raise ValidationError(
+                    {"value": f"Показания не могут быть меньше предыдущих ({base})."}
+                )
+
+
+class ServiceCharge(models.Model):
+    """Общая стоимость услуги по зданию за месяц (для распределения по доле площади)."""
+
+    service = models.ForeignKey(
+        UtilityService, verbose_name="Услуга", on_delete=models.CASCADE, related_name="charges"
+    )
+    period = models.DateField("Период", help_text="Первое число месяца")
+    amount = models.DecimalField(
+        "Стоимость, ₽", max_digits=14, decimal_places=2, validators=[MinValueValidator(Decimal("0"))]
+    )
+    comment = models.CharField("Примечание", max_length=255, blank=True)
+    created_at = models.DateTimeField("Создано", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Начисление по зданию"
+        verbose_name_plural = "Начисления по зданию"
+        ordering = ("-period", "service")
+        constraints = [
+            models.UniqueConstraint(fields=["service", "period"], name="uniq_charge_period"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.service.name} за {self.period:%m.%Y}: {self.amount} ₽"
+
+
+class BuildingMeter(models.Model):
+    """Общедомовой счётчик: один на здание и услугу (газ, вода, тепло).
+
+    Используется для услуг с распределением «по доле площади»: расход по
+    общедомовому счётчику × тариф = стоимость по зданию, затем она делится
+    между арендаторами пропорционально занимаемой площади.
+    """
+
+    service = models.OneToOneField(
+        UtilityService, verbose_name="Услуга", on_delete=models.CASCADE, related_name="building_meter"
+    )
+    serial_number = models.CharField("Серийный номер", max_length=64)
+    initial_value = models.DecimalField(
+        "Начальные показания", max_digits=14, decimal_places=3, default=Decimal("0")
+    )
+    installed_on = models.DateField("Дата установки", null=True, blank=True)
+    verified_until = models.DateField("Поверка до", null=True, blank=True)
+    is_active = models.BooleanField("Активен", default=True)
+
+    class Meta:
+        verbose_name = "Общедомовой счётчик"
+        verbose_name_plural = "Общедомовые счётчики"
+        ordering = ("service__building", "service")
+
+    def __str__(self) -> str:
+        return f"{self.service.name} — {self.serial_number} (общий)"
+
+
+class BuildingMeterReading(models.Model):
+    """Показание общедомового счётчика за месяц."""
+
+    meter = models.ForeignKey(
+        BuildingMeter, verbose_name="Счётчик", on_delete=models.CASCADE, related_name="readings"
+    )
+    period = models.DateField("Период", help_text="Первое число месяца")
+    value = models.DecimalField(
+        "Показания", max_digits=14, decimal_places=3, validators=[MinValueValidator(Decimal("0"))]
+    )
+    taken_on = models.DateField("Дата снятия", default=timezone.localdate)
+    submitted_by = models.ForeignKey(
+        "accounts.User", verbose_name="Кто внёс", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="submitted_building_readings",
+    )
+    note = models.CharField("Примечание", max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = "Показание общедомового счётчика"
+        verbose_name_plural = "Показания общедомовых счётчиков"
+        ordering = ("meter", "-period")
+        constraints = [
+            models.UniqueConstraint(fields=["meter", "period"], name="uniq_building_reading_period"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.meter} за {self.period:%m.%Y}: {self.value}"
+
+    @property
+    def previous_reading(self):
+        return (
+            BuildingMeterReading.objects.filter(meter=self.meter, period__lt=self.period)
+            .order_by("-period")
+            .first()
+        )
+
+    @property
+    def consumption(self):
+        previous = self.previous_reading
+        base = previous.value if previous is not None else self.meter.initial_value
+        return self.value - base
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if self.period and self.period.day != 1:
+            raise ValidationError({"period": "Период указывается первым числом месяца."})
+        if self.meter_id and self.value is not None:
+            previous = (
+                BuildingMeterReading.objects.filter(meter=self.meter, period__lt=self.period)
+                .exclude(pk=self.pk)
+                .order_by("-period")
+                .first()
+            )
+            base = previous.value if previous else self.meter.initial_value
+            if self.value < base:
+                raise ValidationError(
+                    {"value": f"Показания не могут быть меньше предыдущих ({base})."}
+                )

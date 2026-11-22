@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Показания счётчиков — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Показания счётчиков</h1>
+    <p class="muted">Передавайте показания до конца месяца — на их основе считается потребление</p>
+  </div>
+</div>
+
+{% if rows %}
+<div class="card table-card">
+  <table class="table">
+    <thead>
+      <tr><th>Помещение</th><th>Услуга</th><th>Счётчик</th><th class="num">Последние показания</th><th>Период</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.meter.premises.number }}</td>
+        <td>{{ row.meter.service.name }}</td>
+        <td>{{ row.meter.serial_number }}</td>
+        <td class="num">{% if row.last %}{{ row.last.value|floatformat:"-3" }}{% else %}—{% endif %}</td>
+        <td>{% if row.last %}{{ row.last.period|date:"m.Y" }}{% else %}нет данных{% endif %}</td>
+        <td><a class="btn btn-small" href="{% url 'portal:reading_create' %}?meter={{ row.meter.pk }}">Внести</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card empty">Счётчики не заведены. Обратитесь к арендодателю.</div>
+{% endif %}
+{% endblock %}

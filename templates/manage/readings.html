@@ -1,0 +1,102 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Показания — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Показания счётчиков</h1>
+    <p class="muted">Электричество по помещениям и газ по общедомовому счётчику — одной таблицей</p>
+  </div>
+</div>
+
+<form method="get" class="month-form">
+  <label class="field">
+    <span>Месяц</span>
+    <input type="month" name="period" value="{{ period|date:'Y-m' }}" required>
+  </label>
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <button class="btn" type="submit">Показать</button>
+</form>
+
+<div class="tabs">
+  <a href="?period={{ period|date:'Y-m' }}&kind=all" class="{% if kind == 'all' %}active{% endif %}">Все</a>
+  <a href="?period={{ period|date:'Y-m' }}&kind=electricity" class="{% if kind == 'electricity' %}active{% endif %}">Электричество</a>
+  <a href="?period={{ period|date:'Y-m' }}&kind=gas" class="{% if kind == 'gas' %}active{% endif %}">Газ</a>
+  <a href="?period={{ period|date:'Y-m' }}&kind=heating" class="{% if kind == 'heating' %}active{% endif %}">Отопление</a>
+</div>
+
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="period" value="{{ period|date:'Y-m' }}">
+  <input type="hidden" name="kind" value="{{ kind }}">
+
+  {% if individual_rows %}
+  <section class="card table-card">
+    <h2 class="card-title">Индивидуальные счётчики</h2>
+    <table class="table readings-table">
+      <thead>
+        <tr><th>Объект</th><th>Услуга</th><th>Счётчик</th><th class="num">Предыдущее</th><th class="num">Показание за {{ period|date:"F Y" }}</th></tr>
+      </thead>
+      <tbody>
+        {% for row in individual_rows %}
+        <tr>
+          <td>{{ row.meter.premises.building.name }}, пом. {{ row.meter.premises.number }}</td>
+          <td>{{ row.meter.service.name }}</td>
+          <td>{{ row.meter.serial_number }}</td>
+          <td class="num">
+            {{ row.state.base|floatformat:"-3" }}
+            {% if row.state.previous %}<div class="muted small">за {{ row.state.previous.period|date:"m.Y" }}</div>{% endif %}
+          </td>
+          <td class="value-cell">
+            <input type="text" inputmode="decimal" name="meter_{{ row.meter.pk }}"
+                   value="{% if row.state.current %}{{ row.state.current.value|floatformat:'-3' }}{% endif %}"
+                   placeholder="—">
+            <span class="unit">{{ row.meter.service.unit }}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+
+  {% if building_rows %}
+  <section class="card table-card" style="margin-top:16px">
+    <h2 class="card-title">Общедомовые счётчики</h2>
+    <table class="table readings-table">
+      <thead>
+        <tr><th>Здание</th><th>Услуга</th><th>Счётчик</th><th class="num">Предыдущее</th><th class="num">Показание за {{ period|date:"F Y" }}</th></tr>
+      </thead>
+      <tbody>
+        {% for row in building_rows %}
+        <tr>
+          <td>{{ row.meter.service.building.name }}</td>
+          <td>{{ row.meter.service.name }}</td>
+          <td>{{ row.meter.serial_number }}</td>
+          <td class="num">
+            {{ row.state.base|floatformat:"-3" }}
+            {% if row.state.previous %}<div class="muted small">за {{ row.state.previous.period|date:"m.Y" }}</div>{% endif %}
+          </td>
+          <td class="value-cell">
+            <input type="text" inputmode="decimal" name="bmeter_{{ row.meter.pk }}"
+                   value="{% if row.state.current %}{{ row.state.current.value|floatformat:'-3' }}{% endif %}"
+                   placeholder="—">
+            <span class="unit">{{ row.meter.service.unit }}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+
+  {% if not individual_rows and not building_rows %}
+  <div class="card empty">Счётчиков нет. Заведите их в админке: «Счётчики» или «Общедомовые счётчики».</div>
+  {% else %}
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">Сохранить показания</button>
+    <span class="muted small">Расход = новое показание − предыдущее. Меньше предыдущего ввести нельзя.</span>
+  </div>
+  {% endif %}
+</form>
+{% endblock %}

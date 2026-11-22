@@ -1,0 +1,47 @@
+{% extends "manage/base.html" %}
+{% block title %}Арендаторы — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Арендаторы</h1>
+    <p class="muted">Ссылка одноразовая: открыть в MAX и нажать «Начать»</p>
+  </div>
+  <div class="quick-actions">
+    <form method="post" action="{% url 'manage:my_max_link' %}">
+      {% csrf_token %}
+      <button class="btn" type="submit">Ссылка для меня</button>
+    </form>
+  </div>
+</div>
+
+<section class="card table-card">
+  <table class="table">
+    <thead>
+      <tr><th>Арендатор</th><th class="num">Договоров</th><th>MAX</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>
+          {{ row.tenant.display_name }}
+          <div class="muted small">{{ row.tenant.get_kind_display }}</div>
+        </td>
+        <td class="num">{{ row.tenant.contracts.all|length }}</td>
+        <td>
+          {% if row.account %}<span class="badge badge-active">привязан</span>
+          {% else %}<span class="muted">нет</span>{% endif %}
+        </td>
+        <td class="num">
+          <form method="post" action="{% url 'manage:tenant_max_link' row.tenant.pk %}">
+            {% csrf_token %}
+            <button class="btn btn-small" type="submit">Ссылка в MAX</button>
+          </form>
+        </td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="4" class="empty">Арендаторов пока нет.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

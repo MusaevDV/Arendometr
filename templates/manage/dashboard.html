@@ -1,0 +1,96 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Панель управления — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Панель управления</h1>
+    <p class="muted">{{ month|date:"F Y" }} · всё, что происходит с арендой, на одном экране</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn btn-primary" href="{% url 'manage:readings' %}">Внести показания</a>
+    <a class="btn" href="{% url 'manage:accrual_create' %}">Создать начисление</a>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat-label">Здания</span>
+    <span class="stat-value">{{ buildings_count }}</span>
+    <span class="muted small">{{ premises_count }} помещений</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Занято площади</span>
+    <span class="stat-value">{{ occupancy }}%</span>
+    <span class="muted small">{{ occupied_area|money }} из {{ total_area|money }} м²</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Действующие договоры</span>
+    <span class="stat-value">{{ contracts_count }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Начислено за месяц</span>
+    <span class="stat-value">{{ month_accrued|money }} ₽</span>
+  </div>
+  <div class="stat {% if debt > 0 %}stat-warn{% endif %}">
+    <span class="stat-label">Задолженность</span>
+    <span class="stat-value">{{ debt|money }} ₽</span>
+    <span class="muted small">по {{ unpaid_count }} договорам</span>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card table-card">
+    <div class="card-head-inline">
+      <h2 class="card-title">Долги по договорам</h2>
+      <a class="link" href="{% url 'manage:accruals' %}">Все начисления →</a>
+    </div>
+    {% if debt_rows %}
+    <table class="table">
+      <thead>
+        <tr><th>Договор</th><th>Арендатор</th><th class="num">Начислено</th><th class="num">Оплачено</th><th class="num">Долг</th></tr>
+      </thead>
+      <tbody>
+        {% for row in debt_rows %}
+        <tr>
+          <td><a class="link" href="{% url 'manage:accruals' %}?period={{ month|date:'Y-m' }}">№ {{ row.contract.number }}</a></td>
+          <td>{{ row.contract.tenant.display_name }}</td>
+          <td class="num">{{ row.accrued|money }} ₽</td>
+          <td class="num">{{ row.paid|money }} ₽</td>
+          <td class="num text-danger"><strong>{{ row.debt|money }} ₽</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">Задолженности нет — все начисления оплачены.</div>
+    {% endif %}
+  </section>
+
+  <section class="card table-card">
+    <div class="card-head-inline">
+      <h2 class="card-title">Последние показания</h2>
+      <a class="link" href="{% url 'manage:readings' %}">Внести →</a>
+    </div>
+    {% if recent_readings %}
+    <table class="table">
+      <thead>
+        <tr><th>Объект</th><th>Услуга</th><th>Месяц</th><th class="num">Показание</th></tr>
+      </thead>
+      <tbody>
+        {% for reading in recent_readings %}
+        <tr>
+          <td>{{ reading.label }}<div class="muted small">{{ reading.scope }}</div></td>
+          <td>{{ reading.service }}</td>
+          <td>{{ reading.period|date:"m.Y" }}</td>
+          <td class="num">{{ reading.value|floatformat:"-3" }} <span class="muted small">{{ reading.unit }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">Показаний пока нет.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

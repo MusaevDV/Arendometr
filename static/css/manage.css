@@ -1,0 +1,153 @@
+/* Панель арендодателя: сайдбар и рабочие страницы */
+
+.manage-body { background: var(--bg); }
+
+.manage-shell { display: flex; min-height: 100vh; }
+
+.sidebar {
+  width: 252px;
+  flex: 0 0 252px;
+  background: #10202e;
+  color: #c6d3de;
+  padding: 24px 18px;
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+.sidebar .brand { color: #fff; font-size: 20px; }
+.sidebar-sub {
+  margin: 4px 0 26px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: #7f93a4;
+}
+
+.sidebar-nav { display: flex; flex-direction: column; gap: 4px; }
+.sidebar-nav a {
+  color: #c6d3de;
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  border-left: 3px solid transparent;
+}
+.sidebar-nav a:hover { background: rgba(255, 255, 255, .07); color: #fff; text-decoration: none; }
+.sidebar-nav a.active {
+  background: rgba(200, 160, 74, .14);
+  border-left-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.sidebar-links { margin-top: 22px; display: flex; flex-direction: column; gap: 6px; }
+.sidebar-links a { color: #8fa5b6; font-size: 13px; padding: 4px 12px; }
+.sidebar-links a:hover { color: #fff; text-decoration: none; }
+
+.sidebar-user {
+  margin-top: auto;
+  border-top: 1px solid rgba(255, 255, 255, .12);
+  padding-top: 16px;
+}
+.sidebar-user-name { color: #e8eef4; font-size: 14px; margin-bottom: 8px; }
+.sidebar-logout {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, .25);
+  color: #c6d3de;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.sidebar-logout:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+
+.manage-main { flex: 1; min-width: 0; padding: 30px 34px 60px; max-width: 1280px; }
+
+.manage-main h1 { font-size: 27px; }
+
+.quick-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* Показания */
+.month-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.month-form .field { gap: 4px; }
+.month-form input[type="month"] { max-width: 180px; }
+
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 18px 0; }
+.tabs a {
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tabs a:hover { text-decoration: none; color: var(--brand); border-color: #c9d6e2; }
+.tabs a.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+.readings-table input {
+  width: 120px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  text-align: right;
+}
+.readings-table input:focus { outline: 2px solid rgba(31, 95, 139, .25); border-color: var(--brand); }
+.readings-table .value-cell { white-space: nowrap; }
+.readings-table .unit { color: var(--muted); font-size: 12px; margin-left: 6px; }
+
+.form-actions { margin-top: 18px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+
+/* Начисления */
+.inline-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 14px; }
+.inline-form .field { min-width: 150px; gap: 4px; }
+.inline-form .field.grow { flex: 1; min-width: 240px; }
+.inline-form input, .inline-form select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  background: #fff;
+}
+.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.doc-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.doc-list li { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }
+.doc-list li:last-child { border-bottom: none; padding-bottom: 0; }
+
+/* Адаптив */
+@media (max-width: 900px) {
+  .manage-shell { flex-direction: column; }
+  .sidebar {
+    width: 100%;
+    flex: none;
+    height: auto;
+    position: static;
+    padding: 16px 18px;
+  }
+  .sidebar-nav, .sidebar-links { flex-direction: row; flex-wrap: wrap; }
+  .sidebar-links { margin-top: 12px; }
+  .sidebar-user { margin-top: 16px; display: flex; justify-content: space-between; align-items: center; }
+  .sidebar-user-name { margin: 0; }
+  .manage-main { padding: 20px 16px 48px; }
+}
+
+.card-head-inline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 14px 0;
+}
+.card-head-inline .card-title { margin: 0; }
+
+.radio { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 14px; }
+.radio input { width: auto; }

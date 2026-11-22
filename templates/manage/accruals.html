@@ -1,0 +1,67 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Начисления — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Начисления</h1>
+    <p class="muted">Аренда, оборудование и коммунальные по каждому договору</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn btn-primary" href="{% url 'manage:accrual_create' %}">Создать начисление</a>
+  </div>
+</div>
+
+<form method="get" class="month-form">
+  <label class="field">
+    <span>Месяц</span>
+    <input type="month" name="period" value="{% if period %}{{ period|date:'Y-m' }}{% endif %}">
+  </label>
+  <button class="btn" type="submit">Показать</button>
+  <a class="btn btn-ghost" style="color:var(--muted);border-color:var(--line)" href="{% url 'manage:accruals' %}">Все месяцы</a>
+</form>
+
+{% if accruals %}
+<div class="card table-card" style="margin-top:18px">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Период</th><th>Договор</th><th>Арендатор</th>
+        <th class="num">Аренда</th><th class="num">Оборудование</th><th class="num">Коммунальные</th>
+        <th class="num">Итого</th><th class="num">Оплачено</th><th class="num">Долг</th><th>Статус</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for accrual in accruals %}
+      <tr>
+        <td><a class="link" href="{% url 'manage:accrual_detail' accrual.pk %}">{{ accrual.period|date:"m.Y" }}</a></td>
+        <td>№ {{ accrual.contract.number }}</td>
+        <td>{{ accrual.contract.tenant.display_name }}</td>
+        <td class="num">{{ accrual.rent_amount|money }} ₽</td>
+        <td class="num">{{ accrual.equipment_amount|money }} ₽</td>
+        <td class="num">{{ accrual.utilities_amount|money }} ₽</td>
+        <td class="num"><strong>{{ accrual.total_amount|money }} ₽</strong></td>
+        <td class="num">{{ accrual.paid_amount|money }} ₽</td>
+        <td class="num {% if accrual.debt > 0 %}text-danger{% endif %}">{{ accrual.debt|money }} ₽</td>
+        <td><span class="badge badge-{{ accrual.status }}">{{ accrual.get_status_display }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="6" class="num"><strong>Итого</strong></td>
+        <td class="num"><strong>{{ total|money }} ₽</strong></td>
+        <td></td>
+        <td class="num"><strong>{{ debt|money }} ₽</strong></td>
+        <td></td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+{% else %}
+<div class="card empty" style="margin-top:18px">
+  {% if period %}За {{ period|date:"F Y" }} начислений нет.{% else %}Начислений пока нет.{% endif %}
+  <div style="margin-top:12px"><a class="btn btn-primary" href="{% url 'manage:accrual_create' %}">Создать первое</a></div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% load money %}
+{% block title %}Личный кабинет — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Здравствуйте, {{ tenant.display_name }}</h1>
+    <p class="muted">Ваши договоры, начисления и показания счётчиков</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-primary" href="{% url 'portal:reading_create' %}">Передать показания</a>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat-label">Договоров</span>
+    <span class="stat-value">{{ contracts|length }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Начислено всего</span>
+    <span class="stat-value">{{ accrued|money }} ₽</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Оплачено</span>
+    <span class="stat-value">{{ paid|money }} ₽</span>
+  </div>
+  <div class="stat {% if debt > 0 %}stat-warn{% endif %}">
+    <span class="stat-label">Задолженность</span>
+    <span class="stat-value">{{ debt|money }} ₽</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Документов</span>
+    <span class="stat-value">{{ documents_count }}</span>
+  </div>
+</div>
+
+{% if debt > 0 %}
+  <div class="alert alert-warning">
+    На лицевом счёте есть задолженность: <strong>{{ debt|money }} ₽</strong>.
+    Начисления аренды создаются автоматически в день, указанный в договоре.
+    <a class="link" href="{% url 'portal:accruals' %}">Открыть все начисления</a>
+  </div>
+{% endif %}
+
+{% if not contracts %}
+  <div class="card empty">У вас пока нет договоров. Обратитесь к арендодателю.</div>
+{% endif %}
+
+<div class="grid">
+  {% for contract in contracts %}
+    <article class="card contract-card">
+      <div class="contract-head">
+        <div>
+          <span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span>
+          <h2>Договор № {{ contract.number }}</h2>
+        </div>
+        <span class="muted">{{ contract.starts_on|date:"d.m.Y" }}{% if contract.ends_on %} — {{ contract.ends_on|date:"d.m.Y" }}{% endif %}</span>
+      </div>
+      <p class="contract-object">{{ contract.premises.building.name }}, помещение {{ contract.premises.number }}</p>
+      <dl class="facts">
+        <div><dt>Площадь</dt><dd>{{ contract.area|floatformat:2 }} м²</dd></div>
+        <div><dt>Доля в здании</dt><dd>{{ contract.share_percent }}%</dd></div>
+        <div><dt>Аренда в месяц</dt><dd>{{ contract.monthly_rent|money }} ₽</dd></div>
+        {% with equipment_total=contract.equipment_monthly_total %}
+          {% if equipment_total %}<div><dt>Оборудование</dt><dd>{{ equipment_total|money }} ₽/мес</dd></div>{% endif %}
+        {% endwith %}
+        <div><dt>Начисление аренды</dt><dd>{{ contract.accrual_schedule }}</dd></div>
+        <div><dt>Следующее начисление</dt><dd>{% if contract.next_accrual_date %}{{ contract.next_accrual_date|date:"d.m.Y" }}{% else %}—{% endif %}</dd></div>
+        <div><dt>Срок оплаты</dt><dd>до {{ contract.payment_day }} числа</dd></div>
+      </dl>
+      <a class="link" href="{% url 'portal:contract_detail' contract.pk %}">Открыть договор →</a>
+    </article>
+  {% endfor %}
+</div>
+
+<h2 class="section-title">Последние начисления</h2>
+{% if accruals %}
+<div class="card table-card">
+  <table class="table">
+    <thead>
+      <tr><th>Период</th><th>Договор</th><th>Создано</th><th class="num">Аренда</th><th class="num">Оборудование</th><th class="num">Коммунальные</th><th class="num">Итого</th><th class="num">Долг</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for accrual in accruals %}
+      <tr>
+        <td>{{ accrual.period|date:"F Y" }}</td>
+        <td>№ {{ accrual.contract.number }}</td>
+        <td>{{ accrual.created_at|date:"d.m.Y" }}</td>
+        <td class="num">{{ accrual.rent_amount|money }} ₽</td>
+        <td class="num">{{ accrual.equipment_amount|money }} ₽</td>
+        <td class="num">{{ accrual.utilities_amount|money }} ₽</td>
+        <td class="num"><strong>{{ accrual.total_amount|money }} ₽</strong></td>
+        <td class="num {% if accrual.debt > 0 %}text-danger{% endif %}">{{ accrual.debt|money }} ₽</td>
+        <td><a class="link" href="{% url 'portal:accrual_detail' accrual.pk %}">Детали</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+  <div class="card empty">Начислений пока нет.</div>
+{% endif %}
+{% endblock %}

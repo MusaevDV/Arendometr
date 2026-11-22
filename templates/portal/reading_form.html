@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Передать показания — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="link muted" href="{% url 'portal:readings' %}">← Все счётчики</a>
+    <h1>Показания: {{ meter.service.name }}</h1>
+    <p class="muted">{{ meter.premises.building.name }}, помещение {{ meter.premises.number }} · счётчик {{ meter.serial_number }}</p>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <form method="post" class="form">
+      {% csrf_token %}
+      {% if meters|length > 1 %}
+      <label class="field">
+        <span>Счётчик</span>
+        <select name="meter">
+          {% for item in meters %}
+            <option value="{{ item.pk }}" {% if item.pk == meter.pk %}selected{% endif %}>{{ item.service.name }} — {{ item.premises.number }} ({{ item.serial_number }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% else %}
+        <input type="hidden" name="meter" value="{{ meter.pk }}">
+      {% endif %}
+
+      {% for field in form %}
+        <label class="field {% if field.errors %}field-error{% endif %}">
+          <span>{{ field.label }}</span>
+          {{ field }}
+          {% if field.help_text %}<small class="muted">{{ field.help_text }}</small>{% endif %}
+          {% for error in field.errors %}<small class="error">{{ error }}</small>{% endfor %}
+        </label>
+      {% endfor %}
+      {% for error in form.non_field_errors %}<div class="alert alert-error">{{ error }}</div>{% endfor %}
+      <button class="btn btn-primary" type="submit">Сохранить показания</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Как считаем</h2>
+    <p class="muted">Расход = текущее показание − предыдущее. Первый месяц считается от начального показания счётчика, зафиксированного при передаче помещения.</p>
+    <p class="muted">Показания не могут быть меньше предыдущих — если счётчик заменили, сообщите арендодателю.</p>
+  </section>
+</div>
+{% endblock %}
