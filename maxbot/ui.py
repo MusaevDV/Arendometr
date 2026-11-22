@@ -88,6 +88,7 @@ def contract_card(contract) -> str:
         + (f" по {contract.ends_on:%d.%m.%Y}" if contract.ends_on else ""),
         f"Начисление: {contract.accrual_schedule}",
         f"Оплата: до {contract.payment_day} числа",
+        "Файл договора: PDF" if contract.file else "Файл договора не загружен",
     ]
     return "\n".join(lines)
 

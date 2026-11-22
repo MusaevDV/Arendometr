@@ -101,7 +101,7 @@ class ContractAdmin(admin.ModelAdmin):
             )},
         ),
         ("Начисления и оплата", {"fields": ("accrual_day", "payment_day", "deposit")}),
-        ("Документы", {"fields": ("docs_display",)}),
+        ("Документы", {"fields": ("docs_display", "file")}),
         ("Примечание", {"fields": ("comment",)}),
     )
 

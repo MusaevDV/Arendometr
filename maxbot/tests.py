@@ -84,6 +84,19 @@ class ContractCardTests(TestCase):
         self.assertEqual(len(queries), 0, "карточка договора не должна делать запросы")
         self.assertIn("АР-ТЕСТ", card)
         self.assertIn("Оборудование: 1 000,00 ₽", card)
+        self.assertIn("Файл договора не загружен", card)
+
+    def test_card_marks_uploaded_file(self):
+        from django.core.files.base import ContentFile
+
+        from maxbot import services, ui
+
+        contract = async_to_sync(services.tenant_contracts)(self.user)[0]
+        contract.file.save("test.pdf", ContentFile(b"%PDF-1.4 test"), save=True)
+        try:
+            self.assertIn("Файл договора: PDF", ui.contract_card(contract))
+        finally:
+            contract.file.delete(save=True)
 
 
 class ReadingValueTests(TestCase):

@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -127,6 +127,12 @@ class Contract(models.Model):
     deposit = models.DecimalField("Депозит, ₽", max_digits=14, decimal_places=2, default=Decimal("0"))
     status = models.CharField("Статус", max_length=20, choices=Status.choices, default=Status.ACTIVE)
     comment = models.TextField("Примечание", blank=True)
+    file = models.FileField(
+        "Файл договора (PDF)",
+        upload_to="contracts/%Y/",
+        blank=True,
+        validators=[FileExtensionValidator(["pdf"])],
+    )
     created_at = models.DateTimeField("Создан", auto_now_add=True)
     updated_at = models.DateTimeField("Изменён", auto_now=True)
 

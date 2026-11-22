@@ -4,6 +4,7 @@ from asgiref.sync import sync_to_async
 from maxo import Router
 from maxo.routing.filters import CommandStart
 from maxo.types import BotStarted, MessageCallback, MessageCreated
+from maxo.utils.upload_media import FSInputFile
 
 from . import services, ui
 
@@ -132,7 +133,7 @@ async def _tenant_contracts(callback: MessageCallback, actor) -> None:
         await _show(callback, "У вас пока нет договоров. Обратитесь к арендодателю.", ui.back_menu())
         return
     if len(contracts) == 1:
-        await _show(callback, ui.contract_card(contracts[0]), ui.back_menu())
+        await _show_contract(callback, contracts[0])
         return
     await _show(callback, "Ваши договоры:", ui.contracts_menu(contracts))
 
@@ -149,7 +150,29 @@ async def _tenant_contract(callback: MessageCallback, actor, payload: str) -> No
         log.warning("Запрошен чужой договор: payload=%s max_user_id=%s", payload, actor.account.max_user_id)
         await _show(callback, "Договор не найден.", ui.back_menu())
         return
+    await _show_contract(callback, contract)
+
+
+async def _show_contract(callback: MessageCallback, contract) -> None:
     await _show(callback, ui.contract_card(contract), ui.back_menu())
+    if not contract.file:
+        return
+    try:
+        await callback.send_message(
+            text=f"Договор № {contract.number} — файл PDF",
+            media=[
+                FSInputFile.file(
+                    contract.file.path,
+                    file_name=f"Договор-{contract.number}.pdf",
+                )
+            ],
+            keyboard=ui.back_menu(),
+        )
+    except Exception:
+        log.exception("Не удалось отправить файл договора %s", contract.number)
+        await callback.send_message(
+            "Файл договора не удалось отправить. Попросите арендодателя."
+        )
 
 
 async def _tenant_accruals(callback: MessageCallback, actor) -> None:
