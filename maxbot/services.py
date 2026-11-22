@@ -55,7 +55,7 @@ def _display_name(user: User | None) -> str:
         return ""
     tenant = getattr(user, "tenant", None)
     if tenant is not None:
-        return tenant.name
+        return tenant.display_name
     return user.get_full_name() or user.username
 
 

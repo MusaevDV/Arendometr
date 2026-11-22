@@ -20,7 +20,12 @@ class Tenant(models.Model):
 
     kind = models.CharField("Тип арендатора", max_length=20, choices=Kind.choices, default=Kind.IP)
     name = models.CharField("Наименование / ФИО", max_length=255)
-    short_name = models.CharField("Короткое название", max_length=100, blank=True)
+    short_name = models.CharField(
+        "Короткое название",
+        max_length=100,
+        blank=True,
+        help_text="Если заполнено, используется в интерфейсе вместо полного названия",
+    )
     inn = models.CharField("ИНН", max_length=12, blank=True)
     kpp = models.CharField("КПП", max_length=9, blank=True)
     ogrnip = models.CharField("ОГРНИП / ОГРН", max_length=15, blank=True)
