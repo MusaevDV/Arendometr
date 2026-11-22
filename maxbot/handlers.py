@@ -17,6 +17,7 @@ async def _actor(max_user_id: int) -> services.Actor:
 
 @router.bot_started()
 async def on_bot_started(event: BotStarted) -> None:
+    await sync_to_async(services.clear_state)(event.user.user_id)
     payload = event.payload if isinstance(event.payload, str) else ""
     if payload:
         await _bind_and_reply(event.send_message, payload, event.user.user_id)
@@ -31,6 +32,7 @@ async def on_bot_started(event: BotStarted) -> None:
 
 @router.message_created(CommandStart())
 async def on_start_command(message: MessageCreated) -> None:
+    await sync_to_async(services.clear_state)(message.user_id)
     token = (message.text or "").strip().partition(" ")[2].strip()
     if token:
         await _bind_and_reply(message.answer, token, message.user_id)
@@ -70,6 +72,7 @@ async def on_button(callback: MessageCallback) -> None:
 
     if payload == "menu:main":
         await callback.callback_answer()
+        await sync_to_async(services.clear_state)(actor.account.max_user_id)
         await _show(
             callback,
             ui.greeting(actor.role, actor.display_name),
@@ -89,6 +92,9 @@ async def on_button(callback: MessageCallback) -> None:
 
     await callback.callback_answer()
 
+    if not payload.startswith("reading:"):
+        await sync_to_async(services.clear_state)(actor.account.max_user_id)
+
     try:
         if payload == "tenant:contract":
             await _tenant_contracts(callback, actor)
@@ -100,6 +106,14 @@ async def on_button(callback: MessageCallback) -> None:
             await _tenant_accrual(callback, actor, payload)
         elif payload == "tenant:documents":
             await _tenant_documents(callback, actor)
+        elif payload == "tenant:readings":
+            await _tenant_readings(callback, actor)
+        elif payload.startswith("reading:pick:"):
+            await _reading_pick(callback, actor, payload)
+        elif payload == "reading:save":
+            await _reading_save(callback, actor)
+        elif payload == "reading:cancel":
+            await _reading_cancel(callback, actor)
         else:
             log.warning("Неизвестный payload: %r", payload)
             await _show(callback, ui.section_stub(payload), ui.back_menu())
@@ -172,12 +186,25 @@ async def on_text(message: MessageCreated) -> None:
         await _bind_and_reply(message.answer, token, message.user_id)
         return
 
+    state = await sync_to_async(services.get_state)(message.user_id)
+    if state is not None and state.state == services.STATE_READING_VALUE:
+        await _reading_value(message, state, text)
+        return
+    if state is not None and state.state == services.STATE_READING_CONFIRM:
+        await message.answer(
+            "Нажмите «Сохранить» или «Отмена».",
+            keyboard=ui.confirm_menu(),
+        )
+        return
+
     actor = await _actor(message.user_id)
     await message.answer("Не понял. Вот меню:", keyboard=ui.main_menu(actor.role))
 
 
 def _allowed(role: str, payload: str) -> bool:
     if payload.startswith("tenant:"):
+        return role == services.ROLE_TENANT
+    if payload.startswith("reading:"):
         return role == services.ROLE_TENANT
     if payload.startswith("landlord:"):
         return role == services.ROLE_LANDLORD
@@ -191,3 +218,101 @@ async def _show(callback: MessageCallback, text: str, keyboard) -> None:
         await callback.send_message(text=text, keyboard=keyboard)
     else:
         await callback.edit_message(text=text, keyboard=keyboard)
+
+
+async def _tenant_readings(callback: MessageCallback, actor) -> None:
+    infos = await services.tenant_meters(actor.user)
+    if not infos:
+        await _show(callback, "У вас нет активных счётчиков.", ui.back_menu())
+        return
+    await _show(callback, ui.readings_text(infos), ui.readings_menu(infos))
+
+
+async def _reading_pick(callback: MessageCallback, actor, payload: str) -> None:
+    try:
+        meter_id = int(payload.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        meter_id = 0
+
+    infos = await services.tenant_meters(actor.user)
+    info = next((item for item in infos if item.meter.pk == meter_id), None)
+    if info is None:
+        log.warning("Запрошен чужой счётчик: payload=%s max_user_id=%s", payload, actor.account.max_user_id)
+        await _show(callback, "Счётчик не найден.", ui.back_menu())
+        return
+
+    await sync_to_async(services.set_state)(
+        actor.account.max_user_id,
+        services.STATE_READING_VALUE,
+        meter_id=meter_id,
+    )
+    await _show(callback, ui.reading_prompt(info), ui.cancel_menu())
+
+
+async def _reading_value(message: MessageCreated, state, text: str) -> None:
+    actor = await _actor(message.user_id)
+    if actor.role != services.ROLE_TENANT:
+        await sync_to_async(services.clear_state)(message.user_id)
+        await message.answer("Передача показаний доступна арендатору.")
+        return
+
+    meter_id = int((state.data or {}).get("meter_id", 0))
+    infos = await services.tenant_meters(actor.user)
+    info = next((item for item in infos if item.meter.pk == meter_id), None)
+    if info is None:
+        await sync_to_async(services.clear_state)(message.user_id)
+        await message.answer("Счётчик не найден. Начните заново.", keyboard=ui.back_menu())
+        return
+
+    if text.lower() in ("отмена", "cancel"):
+        await sync_to_async(services.clear_state)(message.user_id)
+        await message.answer(
+            "Отменено.\n\n" + ui.greeting(actor.role, actor.display_name),
+            keyboard=ui.main_menu(actor.role),
+        )
+        return
+
+    try:
+        value = services.parse_reading_value(text)
+        services.check_reading_value(value, info.base)
+    except services.ReadingError as exc:
+        await message.answer(str(exc), keyboard=ui.cancel_menu())
+        return
+
+    await sync_to_async(services.set_state)(
+        message.user_id,
+        services.STATE_READING_CONFIRM,
+        meter_id=meter_id,
+        value=str(value),
+    )
+    await message.answer(ui.reading_confirm(info, value), keyboard=ui.confirm_menu())
+
+
+async def _reading_save(callback: MessageCallback, actor) -> None:
+    state = await sync_to_async(services.get_state)(actor.account.max_user_id)
+    if state is None or state.state != services.STATE_READING_CONFIRM:
+        await _show(callback, "Сессия истекла. Начните заново.", ui.back_menu())
+        return
+
+    data = state.data or {}
+    try:
+        value = services.parse_reading_value(str(data.get("value", "")))
+        reading = await services.save_reading(
+            actor.user, int(data.get("meter_id", 0)), value
+        )
+    except services.ReadingError as exc:
+        await sync_to_async(services.clear_state)(actor.account.max_user_id)
+        await _show(callback, str(exc), ui.back_menu())
+        return
+
+    await sync_to_async(services.clear_state)(actor.account.max_user_id)
+    await _show(callback, ui.reading_saved(reading), ui.back_menu())
+
+
+async def _reading_cancel(callback: MessageCallback, actor) -> None:
+    await sync_to_async(services.clear_state)(actor.account.max_user_id)
+    await _show(
+        callback,
+        "Отменено.\n\n" + ui.greeting(actor.role, actor.display_name),
+        ui.main_menu(actor.role),
+    )

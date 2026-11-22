@@ -171,3 +171,82 @@ def documents_text(documents) -> str:
         )
     lines += ["", "Файлы пришлём отдельным сообщением в следующем обновлении."]
     return "\n".join(lines)
+
+
+def num(value) -> str:
+    text = f"{value:.3f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def readings_text(infos) -> str:
+    lines = ["Ваши счётчики:", ""]
+    for info in infos:
+        meter = info.meter
+        lines.append(f"• {meter.service.name} — помещение {meter.premises.number}")
+        if info.last is not None:
+            lines.append(f"  последнее: {num(info.last.value)} за {info.last.period:%m.%Y}")
+        else:
+            lines.append(f"  начальное: {num(meter.initial_value)}")
+    lines += ["", "Выберите счётчик и пришлите новое показание."]
+    return "\n".join(lines)
+
+
+def readings_menu(infos):
+    kb = KeyboardBuilder()
+    for info in infos:
+        meter = info.meter
+        kb.add_callback(
+            text=f"{meter.service.name[:14]} · {meter.premises.number}",
+            payload=f"reading:pick:{meter.pk}",
+        )
+    kb.add_callback(text="← В меню", payload="menu:main")
+    kb.adjust(1)
+    return kb.build()
+
+
+def reading_prompt(info) -> str:
+    meter = info.meter
+    return (
+        "Передача показаний\n\n"
+        f"{meter.service.name} ({meter.service.unit})\n"
+        f"{meter.premises.building.name}, помещение {meter.premises.number}\n"
+        f"Счётчик {meter.serial_number}\n"
+        f"Предыдущее показание: {num(info.base)}\n\n"
+        "Пришлите новое значение числом, например 1234,5"
+    )
+
+
+def cancel_menu():
+    return (
+        KeyboardBuilder()
+        .add_callback(text="Отмена", payload="reading:cancel")
+        .adjust(1)
+        .build()
+    )
+
+
+def reading_confirm(info, value) -> str:
+    return (
+        "Проверьте показание:\n\n"
+        f"{info.meter.service.name}, счётчик {info.meter.serial_number}\n"
+        f"Было: {num(info.base)}\n"
+        f"Стало: {num(value)}\n"
+        f"Расход: {num(value - info.base)}\n\n"
+        "Сохранить?"
+    )
+
+
+def confirm_menu():
+    kb = KeyboardBuilder()
+    kb.add_callback(text="Сохранить", payload="reading:save")
+    kb.add_callback(text="Отмена", payload="reading:cancel")
+    kb.adjust(2)
+    return kb.build()
+
+
+def reading_saved(reading) -> str:
+    return (
+        "Показания сохранены.\n\n"
+        f"{reading.meter.service.name}, счётчик {reading.meter.serial_number}\n"
+        f"{num(reading.value)} за {reading.period:%m.%Y}"
+    )

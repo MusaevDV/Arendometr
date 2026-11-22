@@ -1,12 +1,12 @@
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import DecimalField, F, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -16,8 +16,10 @@ from billing.models import Accrual
 from contracts.models import Contract, Tenant
 from documents.models import ClosingDocument
 from equipment.models import ContractEquipment
+from metering.models import Meter, MeterReading
+from metering.services import previous_value
 
-from .models import MaxAccount, MaxLinkToken
+from .models import MaxAccount, MaxLinkToken, MaxState
 
 ROLE_GUEST = "guest"
 ROLE_TENANT = "tenant"
@@ -236,3 +238,115 @@ def tenant_documents(user: User, limit: int = 20) -> list[ClosingDocument]:
         .select_related("accrual", "accrual__contract")
         .order_by("-doc_date", "-id")[:limit]
     )
+
+
+STATE_READING_VALUE = "reading:awaiting_value"
+STATE_READING_CONFIRM = "reading:confirm"
+STATE_TTL = timedelta(minutes=30)
+
+MAX_CONSUMPTION = Decimal("100000")
+
+
+class ReadingError(Exception):
+    """Показание не принято. Текст показываем пользователю как есть."""
+
+
+def get_state(max_user_id: int) -> MaxState | None:
+    state = MaxState.objects.filter(max_user_id=max_user_id).first()
+    if state is None:
+        return None
+    if state.updated_at < timezone.now() - STATE_TTL:
+        state.state = ""
+        state.data = {}
+        state.save(update_fields=["state", "data", "updated_at"])
+        return None
+    return state
+
+
+def set_state(max_user_id: int, state: str, **data) -> MaxState:
+    obj, _ = MaxState.objects.update_or_create(
+        max_user_id=max_user_id,
+        defaults={"state": state, "data": data},
+    )
+    return obj
+
+
+def clear_state(max_user_id: int) -> None:
+    MaxState.objects.filter(max_user_id=max_user_id).update(state="", data={})
+
+
+@dataclass(frozen=True)
+class MeterInfo:
+    meter: Meter
+    last: MeterReading | None
+    base: Decimal
+
+
+def _tenant_meters_sync(user: User) -> list[MeterInfo]:
+    meters = list(
+        Meter.objects.filter(premises__contracts__tenant__user=user, is_active=True)
+        .select_related("premises__building", "service")
+        .distinct()
+    )
+    last_readings: dict[int, MeterReading] = {}
+    for reading in MeterReading.objects.filter(meter__in=meters).order_by("meter_id", "-period"):
+        last_readings.setdefault(reading.meter_id, reading)
+
+    infos = []
+    for meter in meters:
+        last = last_readings.get(meter.pk)
+        base = last.value if last is not None else meter.initial_value
+        infos.append(MeterInfo(meter=meter, last=last, base=base))
+    return infos
+
+
+@sync_to_async
+def tenant_meters(user: User) -> list[MeterInfo]:
+    return _tenant_meters_sync(user)
+
+
+def parse_reading_value(raw: str) -> Decimal:
+    text = (raw or "").strip().replace(" ", "").replace(",", ".")
+    if not text:
+        raise ReadingError("Пришлите показание числом, например 1234,5")
+    try:
+        value = Decimal(text)
+    except InvalidOperation as exc:
+        raise ReadingError("Не понял число. Пример: 1234,5") from exc
+    if value < 0:
+        raise ReadingError("Показание не может быть отрицательным.")
+    if value.as_tuple().exponent < -3:
+        raise ReadingError("Не больше трёх знаков после запятой.")
+    return value
+
+
+def check_reading_value(value: Decimal, base: Decimal) -> None:
+    if value < base:
+        raise ReadingError(f"Показание не может быть меньше предыдущего ({base}).")
+    if value - base > MAX_CONSUMPTION:
+        raise ReadingError("Слишком большой расход — проверьте цифры.")
+
+
+@sync_to_async
+def save_reading(user: User, meter_id: int, value: Decimal) -> MeterReading:
+    info = next(
+        (item for item in _tenant_meters_sync(user) if item.meter.pk == meter_id),
+        None,
+    )
+    if info is None:
+        raise ReadingError("Счётчик не найден.")
+
+    period = timezone.localdate().replace(day=1)
+    if MeterReading.objects.filter(meter=info.meter, period=period).exists():
+        raise ReadingError("За этот месяц показания уже переданы.")
+    check_reading_value(value, previous_value(info.meter, period))
+
+    try:
+        return MeterReading.objects.create(
+            meter=info.meter,
+            period=period,
+            value=value,
+            submitted_by=user,
+        )
+    except IntegrityError as exc:
+        raise ReadingError("Показание за этот месяц уже появилось. Откройте список заново.") from exc

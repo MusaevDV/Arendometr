@@ -67,3 +67,19 @@ class MaxLinkToken(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_kind_display()}: {self.token[:8]}…"
+
+
+class MaxState(models.Model):
+    """Текущий шаг диалога: переживает перезапуск процесса."""
+
+    max_user_id = models.BigIntegerField("ID пользователя MAX", unique=True)
+    state = models.CharField("Состояние", max_length=40, blank=True)
+    data = models.JSONField("Данные", default=dict)
+    updated_at = models.DateTimeField("Обновлено", auto_now=True)
+
+    class Meta:
+        verbose_name = "Состояние диалога"
+        verbose_name_plural = "Состояния диалогов"
+
+    def __str__(self) -> str:
+        return f"{self.max_user_id}: {self.state or 'idle'}"

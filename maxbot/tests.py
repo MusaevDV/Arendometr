@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
@@ -83,3 +84,80 @@ class ContractCardTests(TestCase):
         self.assertEqual(len(queries), 0, "карточка договора не должна делать запросы")
         self.assertIn("АР-ТЕСТ", card)
         self.assertIn("Оборудование: 1 000,00 ₽", card)
+
+
+class ReadingValueTests(TestCase):
+    def test_accepts_comma_and_spaces(self):
+        self.assertEqual(services.parse_reading_value("1 234,5"), Decimal("1234.5"))
+
+    def test_rejects_text(self):
+        with self.assertRaises(services.ReadingError):
+            services.parse_reading_value("привет")
+
+    def test_rejects_lower_than_base(self):
+        with self.assertRaises(services.ReadingError):
+            services.check_reading_value(Decimal("10"), Decimal("20"))
+
+    def test_rejects_huge_number(self):
+        with self.assertRaises(services.ReadingError):
+            services.check_reading_value(Decimal("200000"), Decimal("0"))
+
+
+class SaveReadingTests(TestCase):
+    def setUp(self):
+        from datetime import date
+
+        from buildings.models import Building, Premises
+        from contracts.models import Contract
+        from metering.models import Meter, UtilityService
+
+        self.user = User.objects.create_user(
+            "reading_tenant", password="x", role=User.Role.TENANT
+        )
+        tenant = Tenant.objects.create(kind=Tenant.Kind.IP, name="Показания", user=self.user)
+        building = Building.objects.create(
+            name="БЦ", address="ул. Вторая, 2", total_area=Decimal("1000")
+        )
+        premises = Premises.objects.create(building=building, number="5", area=Decimal("30"))
+        Contract.objects.create(
+            number="АР-ЧТ",
+            signed_on=date(2026, 1, 1),
+            starts_on=date(2026, 1, 1),
+            tenant=tenant,
+            premises=premises,
+            area=Decimal("30"),
+        )
+        service = UtilityService.objects.create(
+            building=building,
+            kind=UtilityService.Kind.ELECTRICITY,
+            name="Электричество",
+        )
+        self.meter = Meter.objects.create(
+            premises=premises,
+            service=service,
+            serial_number="E-1",
+            initial_value=Decimal("100"),
+        )
+
+    def test_saves_reading(self):
+        reading = async_to_sync(services.save_reading)(
+            self.user, self.meter.pk, Decimal("150")
+        )
+        self.assertEqual(reading.submitted_by, self.user)
+        self.assertEqual(reading.value, Decimal("150"))
+
+    def test_rejects_lower_value(self):
+        with self.assertRaises(services.ReadingError):
+            async_to_sync(services.save_reading)(self.user, self.meter.pk, Decimal("50"))
+
+    def test_rejects_duplicate(self):
+        async_to_sync(services.save_reading)(self.user, self.meter.pk, Decimal("150"))
+        with self.assertRaises(services.ReadingError):
+            async_to_sync(services.save_reading)(self.user, self.meter.pk, Decimal("160"))
+
+    def test_rejects_foreign_meter(self):
+        other = User.objects.create_user(
+            "other_tenant", password="x", role=User.Role.TENANT
+        )
+        with self.assertRaises(services.ReadingError):
+            async_to_sync(services.save_reading)(other, self.meter.pk, Decimal("150"))

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import MaxAccount, MaxLinkToken
+from .models import MaxAccount, MaxLinkToken, MaxState
 
 
 @admin.register(MaxAccount)
@@ -17,3 +17,8 @@ class MaxLinkTokenAdmin(admin.ModelAdmin):
     list_filter = ("kind", "used_at")
     search_fields = ("token", "tenant__name", "user__username")
     readonly_fields = ("token", "created_at", "used_at", "used_by")
+
+
+@admin.register(MaxState)
+class MaxStateAdmin(admin.ModelAdmin):
+    list_display = ("max_user_id", "state", "updated_at")
