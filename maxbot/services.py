@@ -1,14 +1,20 @@
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
+from django.db.models import DecimalField, Sum, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts.models import User
-from contracts.models import Tenant
+from billing.models import Accrual
+from contracts.models import Contract, Tenant
+from documents.models import ClosingDocument
 
 from .models import MaxAccount, MaxLinkToken
 
@@ -157,3 +163,57 @@ def _ensure_tenant_user(tenant: Tenant) -> User:
     tenant.user = user
     tenant.save(update_fields=["user"])
     return user
+
+
+@sync_to_async
+def tenant_contracts(user):
+    return list(
+        Contract.objects.filter(tenant__user=user)
+        .select_related("premises__building")
+        .order_by("-starts_on")
+    )
+
+
+@sync_to_async
+def tenant_accruals(user, limit=6):
+    return list(
+        Accrual.objects.filter(contract__tenant__user=user)
+        .select_related("contract", "contract__premises")
+        .order_by("-period")[:limit]
+    )
+
+def _paid_total():
+    return Coalesce(
+        Sum("payments__amount"),
+        Value(Decimal("0")),
+        output_field=DecimalField(max_digits=14, decimal_places=2),
+    )
+
+
+@sync_to_async
+def tenant_contracts(user: User) -> list[Contract]:
+    return list(
+        Contract.objects.filter(tenant__user=user)
+        .select_related("premises__building", "tenant")
+        .order_by("-starts_on")
+    )
+
+
+@sync_to_async
+def tenant_accruals(user: User, limit: int = 6) -> list[Accrual]:
+    return list(
+        Accrual.objects.filter(contract__tenant__user=user)
+        .select_related("contract", "contract__premises")
+        .annotate(paid_total=_paid_total())
+        .prefetch_related("lines")
+        .order_by("-period", "-id")[:limit]
+    )
+
+
+@sync_to_async
+def tenant_documents(user: User, limit: int = 20) -> list[ClosingDocument]:
+    return list(
+        ClosingDocument.objects.filter(accrual__contract__tenant__user=user)
+        .select_related("accrual", "accrual__contract")
+        .order_by("-doc_date", "-id")[:limit]
+    )

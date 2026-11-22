@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from maxo.utils.builders import KeyboardBuilder
 
 from .services import ROLE_GUEST, ROLE_LANDLORD, ROLE_TENANT
@@ -64,3 +66,106 @@ def back_menu():
         .adjust(1)
         .build()
     )
+
+def money(value) -> str:
+    return f"{value:,.2f}".replace(",", " ").replace(".", ",") + " ₽"
+
+
+def contract_card(contract) -> str:
+    lines = [
+        f"Договор № {contract.number}",
+        f"{contract.premises.building.name}, помещение {contract.premises.number}",
+        f"Площадь: {contract.area:.2f} м², доля {contract.share_percent:.1f}%",
+        f"Аренда: {money(contract.monthly_rent)} в месяц",
+    ]
+    equipment = contract.equipment_monthly_total
+    if equipment:
+        lines.append(f"Оборудование: {money(equipment)} в месяц")
+    lines += [
+        f"Срок: с {contract.starts_on:%d.%m.%Y}"
+        + (f" по {contract.ends_on:%d.%m.%Y}" if contract.ends_on else ""),
+        f"Начисление: {contract.accrual_schedule}",
+        f"Оплата: до {contract.payment_day} числа",
+    ]
+    return "\n".join(lines)
+
+def money_short(value) -> str:
+    return f"{value:,.0f}".replace(",", " ") + " ₽"
+
+
+def contracts_menu(contracts):
+    kb = KeyboardBuilder()
+    for contract in contracts:
+        kb.add_callback(text=f"№ {contract.number}", payload=f"tenant:contract:{contract.pk}")
+    kb.add_callback(text="← В меню", payload="menu:main")
+    kb.adjust(1)
+    return kb.build()
+
+
+def accrual_paid(accrual) -> Decimal:
+    paid = getattr(accrual, "paid_total", None)
+    return paid if paid is not None else accrual.paid_amount
+
+
+def accrual_debt(accrual) -> Decimal:
+    return accrual.total_amount - accrual_paid(accrual)
+
+
+def accruals_overview(accruals) -> str:
+    current = accruals[0]
+    debt = sum((accrual_debt(item) for item in accruals), Decimal("0"))
+    lines = [
+        f"Начисления по договору № {current.contract.number}",
+        f"Последний месяц: {current.period:%m.%Y} — {money(current.total_amount)}",
+        f"Оплачено: {money(accrual_paid(current))}",
+        f"Долг за {len(accruals)} мес.: {money(debt)}",
+        "",
+        "Выберите месяц:",
+    ]
+    return "\n".join(lines)
+
+
+def accruals_menu(accruals):
+    kb = KeyboardBuilder()
+    for accrual in accruals:
+        kb.add_callback(
+            text=f"{accrual.period:%m.%Y} · {money_short(accrual.total_amount)}",
+            payload=f"tenant:accrual:{accrual.period:%Y-%m}",
+        )
+    kb.add_callback(text="← В меню", payload="menu:main")
+    kb.adjust(1)
+    return kb.build()
+
+
+def accrual_card(accrual) -> str:
+    lines = [
+        f"Начисление за {accrual.period:%m.%Y}",
+        f"Договор № {accrual.contract.number}",
+        "",
+    ]
+    for line in accrual.lines.all():
+        lines.append(f"• {line.description} — {money(line.amount)}")
+    lines += [
+        "",
+        f"Итого: {money(accrual.total_amount)}",
+        f"Оплачено: {money(accrual_paid(accrual))}",
+        f"Долг: {money(accrual_debt(accrual))}",
+        f"Статус: {accrual.get_status_display()}",
+    ]
+    text = "\n".join(lines)
+    if len(text) > 3900:
+        text = text[:3890] + "\n…"
+    return text
+
+
+def documents_text(documents) -> str:
+    if not documents:
+        return "Документов пока нет."
+    lines = ["Ваши документы:", ""]
+    for document in documents:
+        lines.append(
+            f"{document.get_kind_display()} № {document.number} "
+            f"от {document.doc_date:%d.%m.%Y} — {money(document.total_amount)}"
+        )
+    lines += ["", "Файлы пришлём отдельным сообщением в следующем обновлении."]
+    return "\n".join(lines)

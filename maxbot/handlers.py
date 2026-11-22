@@ -82,7 +82,79 @@ async def on_button(callback: MessageCallback) -> None:
         return
 
     await callback.callback_answer()
-    await _show(callback, ui.section_stub(payload), ui.back_menu())
+
+    try:
+        if payload == "tenant:contract":
+            await _tenant_contracts(callback, actor)
+        elif payload.startswith("tenant:contract:"):
+            await _tenant_contract(callback, actor, payload)
+        elif payload == "tenant:accruals":
+            await _tenant_accruals(callback, actor)
+        elif payload.startswith("tenant:accrual:"):
+            await _tenant_accrual(callback, actor, payload)
+        elif payload == "tenant:documents":
+            await _tenant_documents(callback, actor)
+        else:
+            await _show(callback, ui.section_stub(payload), ui.back_menu())
+    except Exception:
+        log.exception("Ошибка обработки payload=%s", payload)
+        await _show(
+            callback,
+            "Не получилось загрузить данные. Попробуйте ещё раз.",
+            ui.back_menu(),
+        )
+
+
+async def _tenant_contracts(callback: MessageCallback, actor) -> None:
+    contracts = await services.tenant_contracts(actor.user)
+    if not contracts:
+        await _show(callback, "У вас пока нет договоров. Обратитесь к арендодателю.", ui.back_menu())
+        return
+    if len(contracts) == 1:
+        await _show(callback, ui.contract_card(contracts[0]), ui.back_menu())
+        return
+    await _show(callback, "Ваши договоры:", ui.contracts_menu(contracts))
+
+
+async def _tenant_contract(callback: MessageCallback, actor, payload: str) -> None:
+    try:
+        contract_id = int(payload.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        contract_id = 0
+
+    contracts = await services.tenant_contracts(actor.user)
+    contract = next((item for item in contracts if item.pk == contract_id), None)
+    if contract is None:
+        log.warning("Запрошен чужой договор: payload=%s max_user_id=%s", payload, actor.account.max_user_id)
+        await _show(callback, "Договор не найден.", ui.back_menu())
+        return
+    await _show(callback, ui.contract_card(contract), ui.back_menu())
+
+
+async def _tenant_accruals(callback: MessageCallback, actor) -> None:
+    accruals = await services.tenant_accruals(actor.user)
+    if not accruals:
+        await _show(callback, "Начислений пока нет.", ui.back_menu())
+        return
+    await _show(callback, ui.accruals_overview(accruals), ui.accruals_menu(accruals))
+
+
+async def _tenant_accrual(callback: MessageCallback, actor, payload: str) -> None:
+    period = payload.rsplit(":", 1)[-1]
+    accruals = await services.tenant_accruals(actor.user)
+    accrual = next(
+        (item for item in accruals if f"{item.period:%Y-%m}" == period),
+        None,
+    )
+    if accrual is None:
+        await _show(callback, "Начисление не найдено.", ui.back_menu())
+        return
+    await _show(callback, ui.accrual_card(accrual), ui.accruals_menu(accruals))
+
+
+async def _tenant_documents(callback: MessageCallback, actor) -> None:
+    documents = await services.tenant_documents(actor.user)
+    await _show(callback, ui.documents_text(documents), ui.back_menu())
 
 
 @router.message_created()
