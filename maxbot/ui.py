@@ -212,7 +212,7 @@ def reading_prompt(info) -> str:
         f"{meter.premises.building.name}, помещение {meter.premises.number}\n"
         f"Счётчик {meter.serial_number}\n"
         f"Предыдущее показание: {num(info.base)}\n\n"
-        "Пришлите новое значение числом, например 1234,5"
+        "Пришлите новое значение числом (можно с запятой)"
     )
 
 
