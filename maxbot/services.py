@@ -7,7 +7,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
-from django.db.models import DecimalField, Sum, Value
+from django.db.models import DecimalField, F, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -15,6 +15,7 @@ from accounts.models import User
 from billing.models import Accrual
 from contracts.models import Contract, Tenant
 from documents.models import ClosingDocument
+from equipment.models import ContractEquipment
 
 from .models import MaxAccount, MaxLinkToken
 
@@ -190,13 +191,31 @@ def _paid_total():
     )
 
 
+def _equipment_totals(user: User) -> dict[int, Decimal]:
+    rows = (
+        ContractEquipment.objects.filter(contract__tenant__user=user, is_active=True)
+        .values("contract_id")
+        .annotate(
+            total=Sum(
+                F("quantity") * F("monthly_rate"),
+                output_field=DecimalField(max_digits=14, decimal_places=2),
+            )
+        )
+    )
+    return {row["contract_id"]: row["total"] for row in rows}
+
+
 @sync_to_async
 def tenant_contracts(user: User) -> list[Contract]:
-    return list(
+    contracts = list(
         Contract.objects.filter(tenant__user=user)
         .select_related("premises__building", "tenant")
         .order_by("-starts_on")
     )
+    totals = _equipment_totals(user)
+    for contract in contracts:
+        contract.equipment_total_cached = totals.get(contract.pk, Decimal("0"))
+    return contracts
 
 
 @sync_to_async

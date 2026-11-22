@@ -78,7 +78,9 @@ def contract_card(contract) -> str:
         f"Площадь: {contract.area:.2f} м², доля {contract.share_percent:.1f}%",
         f"Аренда: {money(contract.monthly_rent)} в месяц",
     ]
-    equipment = contract.equipment_monthly_total
+    equipment = getattr(contract, "equipment_total_cached", None)
+    if equipment is None:
+        equipment = contract.equipment_monthly_total
     if equipment:
         lines.append(f"Оборудование: {money(equipment)} в месяц")
     lines += [
