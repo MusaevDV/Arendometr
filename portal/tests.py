@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import tempfile
@@ -152,15 +152,24 @@ class PortalTests(TestCase):
             premises=self.premises, service=self.electricity,
             serial_number="E-2", initial_value=Decimal("100"),
         )
-        MeterReading.objects.create(meter=meter, period=month_start(), value=Decimal("500"))
+        current_period = month_start()
+        previous_period = (current_period - timedelta(days=1)).replace(day=1)
+        MeterReading.objects.create(
+            meter=meter, period=previous_period, value=Decimal("500")
+        )
         self.client.force_login(self.user)
         response = self.client.post(
             reverse("portal:reading_create") + f"?meter={meter.pk}",
-            {"meter": meter.pk, "period": "2026-12", "value": "100.000", "taken_on": "2026-12-31"},
+            {
+                "meter": meter.pk,
+                "period": current_period.strftime("%Y-%m"),
+                "value": "100.000",
+                "taken_on": date.today().isoformat(),
+            },
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "не могут быть меньше")
-        self.assertFalse(MeterReading.objects.filter(period=date(2026, 12, 1)).exists())
+        self.assertFalse(MeterReading.objects.filter(period=current_period).exists())
 
     def test_payment_report_creates_payment(self):
         self.client.force_login(self.user)

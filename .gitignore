@@ -11,3 +11,4 @@ staticfiles/
 .ca/
 .venv.old-*/
 .idea/
+deploy/data.json

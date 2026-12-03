@@ -34,7 +34,7 @@
 - Docker: `Dockerfile`, `docker-compose.yml` (PostgreSQL 17, gunicorn, WhiteNoise,
   сервис планировщика `scheduler`, healthcheck `/healthz/`, volumes `pgdata` и
   `media`), `.env.example`.
-- 68 тестов, проходят на SQLite и на PostgreSQL в контейнере.
+- 81 тест, проходят на SQLite и на PostgreSQL в контейнере.
 - Демо-данные: `python manage.py seed_demo` (admin / tenant1..3, пароль `demo12345`).
 
 **Что делать дальше (приоритет пользователя)**

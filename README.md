@@ -65,6 +65,26 @@ docker compose down -v              # остановить и удалить Б�
 
 Порт задаётся переменной `WEB_PORT` (по умолчанию 8000).
 
+## Продакшен
+
+Боевой стенд: `https://arendometr.patritex.ru` (VPS `72.56.38.107`,
+host-nginx → `127.0.0.1:8020` → gunicorn, PostgreSQL в контейнере).
+
+Код и `.env` лежат в `/home/deploy/apps/arendometr`, там же
+`docker-compose.prod.yml`. Подробности, TLS, бэкапы и обновления —
+в [deploy/README.md](deploy/README.md).
+
+```bash
+# обновление с Mac
+rsync -avz --delete --exclude .git --exclude .venv --exclude .env \
+  --exclude db.sqlite3 --exclude media --exclude staticfiles \
+  ./ root@72.56.38.107:/home/deploy/apps/arendometr/
+ssh root@72.56.38.107 /home/deploy/apps/arendometr/deploy/deploy.sh
+```
+
+`deploy/backup.sh` ежедневно снимает дамп PostgreSQL и media в
+`/home/deploy/backups/arendometr` (cron + хранение 14 дней).
+
 ### Переменные окружения
 
 | Переменная | Назначение | По умолчанию |
@@ -73,9 +93,14 @@ docker compose down -v              # остановить и удалить Б�
 | `DJANGO_DEBUG` | режим отладки | `1` локально, `0` в Docker |
 | `DJANGO_ALLOWED_HOSTS` | разрешённые хосты | `localhost,127.0.0.1` |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | доверенные origin для HTTPS | пусто |
+| `DJANGO_SECURE_SSL_REDIRECT` | редирект на HTTPS | `0` (в продакшене `1`) |
+| `DJANGO_SECURE_COOKIES` | Secure-флаги сессионной и CSRF cookie | `0` (в продакшене `1`) |
+| `DJANGO_SECURE_HSTS_SECONDS` | HSTS, секунды | `0` |
 | `POSTGRES_HOST` | хост PostgreSQL; если не задан — SQLite | пусто |
 | `POSTGRES_DB/USER/PASSWORD/PORT` | параметры БД | `arendometr/arendometr/arendometr/5432` |
 | `SERVE_MEDIA` | отдавать media самим Django | `0` (`1` в Docker) |
+| `MAX_BOT_TOKEN`, `MAX_BOT_USERNAME` | доступ к MAX-боту | пусто |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | SMTP для писем | консоль при `DEBUG=1` |
 
 ## Интерфейс арендодателя
 
@@ -102,7 +127,8 @@ docker compose down -v              # остановить и удалить Б�
 
 ## Демо-доступы
 
-Пароль у всех — `demo12345`.
+Пароль у всех — `demo12345`. Это только для локальной команды
+`python manage.py seed_demo`: на боевом стенде пароли демо-аккаунтов заменены.
 
 | Логин | Кто это | Что видно |
 |---|---|---|
@@ -237,7 +263,7 @@ python manage.py test                          # SQLite
 docker compose exec web python manage.py test  # PostgreSQL
 ```
 
-68 тестов: аренда во всех трёх режимах (площадь × ставка, доля, фиксированная
+81 тест: аренда во всех трёх режимах (площадь × ставка, доля, фиксированная
 сумма), аренда оборудования в начислении и документах, начисление только аренды
 за диапазон месяцев (`accrue_rent`), автоматическое начисление в день договора
 и его идемпотентность, электричество по счётчику, газ по общедомовому счётчику
@@ -255,5 +281,5 @@ docker compose exec web python manage.py test  # PostgreSQL
 * история тарифов;
 * рассылка начислений и документов на e-mail;
 * акты сверки, пени, авансы и зачёт депозита;
-* production: nginx/Caddy перед gunicorn, S3 для media, резервные копии PostgreSQL,
-  HTTPS и `DJANGO_CSRF_TRUSTED_ORIGINS`.
+* production: вынести media в S3, добавить мониторинг и алерты, ограничить
+  частоту попыток входа; nginx, HTTPS и бэкапы PostgreSQL уже настроены.
