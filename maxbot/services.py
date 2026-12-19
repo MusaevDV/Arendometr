@@ -43,7 +43,11 @@ class LinkError(Exception):
 def _role_for(user: User | None) -> str:
     if user is None:
         return ROLE_GUEST
-    if user.is_superuser or user.role == User.Role.LANDLORD:
+    if not user.is_active:
+        return ROLE_GUEST
+    if getattr(user, "owner_membership", None) is not None:
+        return ROLE_LANDLORD
+    if user.is_superuser:
         return ROLE_LANDLORD
     if user.role == User.Role.TENANT:
         return ROLE_TENANT

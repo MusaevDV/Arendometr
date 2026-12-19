@@ -9,8 +9,8 @@
     <p class="muted">{{ tenant.get_kind_display }}{% if tenant.inn %} · ИНН {{ tenant.inn }}{% endif %}</p>
   </div>
   <div class="quick-actions">
-    <a class="btn" href="{% url 'manage:tenant_edit' tenant.pk %}">Изменить</a>
-    <a class="btn btn-primary" href="{% url 'manage:contract_create' %}?tenant={{ tenant.pk }}">Новый договор</a>
+    {% if owner_perms.tenants %}<a class="btn" href="{% url 'manage:tenant_edit' tenant.pk %}">Изменить</a>{% endif %}
+    {% if owner_perms.contracts %}<a class="btn btn-primary" href="{% url 'manage:contract_create' %}?tenant={{ tenant.pk }}">Новый договор</a>{% endif %}
   </div>
 </div>
 
@@ -61,26 +61,30 @@
       </dl>
     {% else %}
       <p class="muted">Учётной записи ещё нет. Создайте её, чтобы арендатор мог входить в личный кабинет.</p>
+      {% if owner_perms.tenants %}
       <form method="post" action="{% url 'manage:tenant_create_account' tenant.pk %}">
         {% csrf_token %}
         <button class="btn btn-primary" type="submit">Создать учётную запись</button>
       </form>
       <p class="field-help">Логин и пароль будут показаны один раз после создания.</p>
+      {% endif %}
     {% endif %}
 
+    {% if owner_perms.tenants %}
     <div class="btn-separator"></div>
     <form method="post" action="{% url 'manage:tenant_max_link' tenant.pk %}">
       {% csrf_token %}
       <input type="hidden" name="next" value="detail">
       <button class="btn" type="submit">Ссылка для привязки MAX</button>
     </form>
+    {% endif %}
   </section>
 </div>
 
 <section class="card table-card" style="margin-top:16px">
   <div class="card-head-inline">
     <h2 class="card-title">Договоры</h2>
-    <a class="btn btn-small" href="{% url 'manage:contract_create' %}?tenant={{ tenant.pk }}">Новый договор</a>
+    {% if owner_perms.contracts %}<a class="btn btn-small" href="{% url 'manage:contract_create' %}?tenant={{ tenant.pk }}">Новый договор</a>{% endif %}
   </div>
   {% if contracts %}
   <table class="table">
@@ -100,7 +104,7 @@
         <td><span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span></td>
         <td>{{ contract.starts_on|date:"d.m.Y" }} — {% if contract.ends_on %}{{ contract.ends_on|date:"d.m.Y" }}{% else %}бессрочно{% endif %}</td>
         <td class="actions">
-          <a class="btn btn-small" href="{% url 'manage:contract_edit' contract.pk %}">Изменить</a>
+          {% if owner_perms.contracts %}<a class="btn btn-small" href="{% url 'manage:contract_edit' contract.pk %}">Изменить</a>{% endif %}
         </td>
       </tr>
       {% endfor %}

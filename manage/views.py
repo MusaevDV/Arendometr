@@ -18,6 +18,15 @@ from django.utils.crypto import get_random_string
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from accounts.access import (
+    accessible_buildings,
+    get_membership,
+    owner_permission_required,
+    owner_role_required,
+)
+from accounts.forms import OwnerMembershipForm, TeamCreateForm
+from accounts.models import OwnerMembership
+from accounts.permissions import ROLE_DEFAULT_PERMISSIONS
 from billing.models import Accrual, AccrualLine, Payment
 from billing.services import build_accrual, build_month, month_start
 from buildings.models import Building, Landlord, Premises
@@ -55,16 +64,23 @@ ZERO = Decimal("0")
 
 
 def landlord_required(view):
-    """Доступ только арендодателю (или суперпользователю)."""
+    """Доступ сотруднику контура собственника; арендатора — в его кабинет."""
 
     @wraps(view)
     @login_required
     def wrapper(request, *args, **kwargs):
         user = request.user
-        if not (user.is_superuser or user.role == "landlord"):
+        membership = get_membership(user)
+        if membership is None:
             if getattr(user, "tenant", None) is not None:
                 return redirect("portal:dashboard")
             raise PermissionDenied
+        request.owner_membership = membership
+        request.owner = membership.owner
+        request.accessible_buildings = accessible_buildings(membership)
+        request.building_ids = list(
+            request.accessible_buildings.values_list("pk", flat=True)
+        )
         return view(request, *args, **kwargs)
 
     return wrapper
@@ -156,10 +172,14 @@ def _reading_state(model, meter, period):
 @landlord_required
 def dashboard(request):
     month = month_start()
-    buildings = Building.objects.all()
+    buildings = request.accessible_buildings
+    building_ids = request.building_ids
     total_area = buildings.aggregate(total=Sum("total_area"))["total"] or ZERO
     contracts = list(
-        Contract.objects.filter(status=Contract.Status.ACTIVE).select_related(
+        Contract.objects.filter(
+            status=Contract.Status.ACTIVE,
+            premises__building_id__in=building_ids,
+        ).select_related(
             "tenant", "premises", "premises__building"
         )
     )
@@ -168,11 +188,19 @@ def dashboard(request):
         (occupied_area / total_area * 100).quantize(Decimal("0.1")) if total_area else ZERO
     )
 
-    month_accrued = Accrual.objects.filter(period=month).aggregate(
+    accruals_for_scope = Accrual.objects.filter(
+        contract__premises__building_id__in=building_ids
+    )
+    month_accrued = accruals_for_scope.filter(period=month).aggregate(
         total=Sum("total_amount")
     )["total"] or ZERO
-    total_accrued = Accrual.objects.aggregate(total=Sum("total_amount"))["total"] or ZERO
-    total_paid = Payment.objects.aggregate(total=Sum("amount"))["total"] or ZERO
+    total_accrued = accruals_for_scope.aggregate(total=Sum("total_amount"))["total"] or ZERO
+    total_paid = (
+        Payment.objects.filter(
+            contract__premises__building_id__in=building_ids
+        ).aggregate(total=Sum("amount"))["total"]
+        or ZERO
+    )
     debt = total_accrued - total_paid
 
     debt_rows = []
@@ -193,6 +221,8 @@ def dashboard(request):
     recent = []
     for reading in MeterReading.objects.select_related(
         "meter__service", "meter__premises__building"
+    ).filter(
+        meter__premises__building_id__in=building_ids
     ).order_by("-period", "-taken_on")[:8]:
         recent.append(
             {
@@ -207,6 +237,8 @@ def dashboard(request):
         )
     for reading in BuildingMeterReading.objects.select_related(
         "meter__service__building"
+    ).filter(
+        meter__service__building_id__in=building_ids
     ).order_by("-period", "-taken_on")[:8]:
         recent.append(
             {
@@ -255,12 +287,18 @@ def readings(request):
     kind = request.POST.get("kind") or request.GET.get("kind") or "all"
 
     individual = list(
-        Meter.objects.filter(is_active=True)
+        Meter.objects.filter(
+            is_active=True,
+            premises__building_id__in=request.building_ids,
+        )
         .select_related("premises__building", "service")
         .order_by("premises__building__name", "premises__number", "service__name")
     )
     building_meters = list(
-        BuildingMeter.objects.filter(is_active=True)
+        BuildingMeter.objects.filter(
+            is_active=True,
+            service__building_id__in=request.building_ids,
+        )
         .select_related("service__building")
         .order_by("service__building__name", "service__name")
     )
@@ -269,6 +307,8 @@ def readings(request):
         building_meters = [meter for meter in building_meters if meter.service.kind == kind]
 
     if request.method == "POST":
+        if not request.owner_membership.has_permission("metering"):
+            raise PermissionDenied
         saved = 0
         errors = []
         for meter in individual:
@@ -362,7 +402,10 @@ def accruals(request):
             messages.warning(request, "Месяц указан неверно.")
 
     queryset = (
-        Accrual.objects.select_related("contract__tenant", "contract__premises__building")
+        Accrual.objects.filter(
+            contract__premises__building_id__in=request.building_ids
+        )
+        .select_related("contract__tenant", "contract__premises__building")
         .order_by("-period", "contract__number")
     )
     if period:
@@ -381,9 +424,13 @@ def accruals(request):
 
 
 @landlord_required
+@owner_permission_required("finance")
 def accrual_create(request):
     contracts = list(
-        Contract.objects.filter(status=Contract.Status.ACTIVE)
+        Contract.objects.filter(
+            status=Contract.Status.ACTIVE,
+            premises__building_id__in=request.building_ids,
+        )
         .select_related("tenant", "premises", "premises__building")
         .order_by("number")
     )
@@ -391,7 +438,11 @@ def accrual_create(request):
     selected_contract = request.GET.get("contract") or ""
 
     if request.method == "POST":
-        contract = get_object_or_404(Contract, pk=request.POST.get("contract"))
+        contract = get_object_or_404(
+            Contract,
+            pk=request.POST.get("contract"),
+            premises__building_id__in=request.building_ids,
+        )
         mode = request.POST.get("mode", "manual")
         note = request.POST.get("note", "").strip()
 
@@ -453,7 +504,9 @@ def accrual_create(request):
 @landlord_required
 def accrual_detail(request, pk):
     accrual = get_object_or_404(
-        Accrual.objects.select_related(
+        Accrual.objects.filter(
+            contract__premises__building_id__in=request.building_ids
+        ).select_related(
             "contract__tenant", "contract__premises__building"
         ).prefetch_related("lines", "payments", "documents", "contract__equipment_items"),
         pk=pk,
@@ -470,9 +523,14 @@ def accrual_detail(request, pk):
 
 
 @landlord_required
+@owner_permission_required("finance")
 @require_POST
 def accrual_recalc(request, pk):
-    accrual = get_object_or_404(Accrual, pk=pk)
+    accrual = get_object_or_404(
+        Accrual,
+        pk=pk,
+        contract__premises__building_id__in=request.building_ids,
+    )
     try:
         build_accrual(accrual.contract, accrual.period, force=True)
     except ValueError as exc:
@@ -483,9 +541,14 @@ def accrual_recalc(request, pk):
 
 
 @landlord_required
+@owner_permission_required("finance")
 @require_POST
 def accrual_issue(request, pk):
-    accrual = get_object_or_404(Accrual, pk=pk)
+    accrual = get_object_or_404(
+        Accrual,
+        pk=pk,
+        contract__premises__building_id__in=request.building_ids,
+    )
     accrual.issue()
     documents = build_documents(accrual)
     if documents:
@@ -501,9 +564,14 @@ def accrual_issue(request, pk):
 
 
 @landlord_required
+@owner_permission_required("finance")
 @require_POST
 def accrual_add_line(request, pk):
-    accrual = get_object_or_404(Accrual, pk=pk)
+    accrual = get_object_or_404(
+        Accrual,
+        pk=pk,
+        contract__premises__building_id__in=request.building_ids,
+    )
     description = request.POST.get("description", "").strip()
     amount = _decimal(request.POST.get("amount"))
     kind = request.POST.get("kind", AccrualLine.Kind.RENT)
@@ -529,9 +597,15 @@ def accrual_add_line(request, pk):
 
 
 @landlord_required
+@owner_permission_required("finance")
 @require_POST
 def payment_create(request, pk):
-    accrual = get_object_or_404(Accrual.objects.select_related("contract"), pk=pk)
+    accrual = get_object_or_404(
+        Accrual.objects.filter(
+            contract__premises__building_id__in=request.building_ids
+        ).select_related("contract"),
+        pk=pk,
+    )
     amount = _decimal(request.POST.get("amount"))
     if amount is None or amount <= 0:
         messages.error(request, "Укажите сумму оплаты больше нуля.")
@@ -552,7 +626,10 @@ def payment_create(request, pk):
 @landlord_required
 def document_view(request, pk):
     document = get_object_or_404(
-        ClosingDocument.objects.select_related("accrual__contract"), pk=pk
+        ClosingDocument.objects.filter(
+            accrual__contract__premises__building_id__in=request.building_ids
+        ).select_related("accrual__contract"),
+        pk=pk,
     )
     if not document.file:
         raise Http404("Файл документа не сформирован.")
@@ -566,18 +643,30 @@ def document_view(request, pk):
 @landlord_required
 def tenants(request):
     rows = []
-    tenants = Tenant.objects.select_related("user").prefetch_related("contracts")
+    tenants = Tenant.objects.filter(owner=request.owner).select_related("user")
     for tenant in tenants:
         account = getattr(tenant.user, "max_account", None) if tenant.user_id else None
-        rows.append({"tenant": tenant, "account": account})
+        contracts_count = tenant.contracts.filter(
+            premises__building_id__in=request.building_ids
+        ).count()
+        rows.append(
+            {
+                "tenant": tenant,
+                "account": account,
+                "contracts_count": contracts_count,
+            }
+        )
     return render(request, "manage/tenants.html", {"section": "tenants", "rows": rows})
 
 
 @landlord_required
+@owner_permission_required("tenants")
 def tenant_create(request):
     form = TenantForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        tenant = form.save()
+        tenant = form.save(commit=False)
+        tenant.owner = request.owner
+        tenant.save()
         messages.success(request, f"Арендатор «{tenant.display_name}» добавлен.")
         return redirect(_safe_next(request, reverse("manage:tenant_detail", args=[tenant.pk])))
     return _render_form(
@@ -594,7 +683,7 @@ def tenant_create(request):
 @landlord_required
 def tenant_detail(request, pk):
     tenant = get_object_or_404(
-        Tenant.objects.select_related("user").prefetch_related("contracts__premises__building"),
+        Tenant.objects.filter(owner=request.owner).select_related("user"),
         pk=pk,
     )
     account = getattr(tenant.user, "max_account", None) if tenant.user_id else None
@@ -604,14 +693,17 @@ def tenant_detail(request, pk):
         "account": account,
         "has_user": tenant.user_id is not None,
         "has_usable_password": tenant.user.has_usable_password() if tenant.user_id else False,
-        "contracts": tenant.contracts.all(),
+        "contracts": tenant.contracts.filter(
+            premises__building_id__in=request.building_ids
+        ).select_related("premises__building"),
     }
     return render(request, "manage/tenant_detail.html", context)
 
 
 @landlord_required
+@owner_permission_required("tenants")
 def tenant_edit(request, pk):
-    tenant = get_object_or_404(Tenant, pk=pk)
+    tenant = get_object_or_404(Tenant, pk=pk, owner=request.owner)
     form = TenantForm(request.POST or None, instance=tenant)
     if request.method == "POST" and form.is_valid():
         tenant = form.save()
@@ -630,9 +722,10 @@ def tenant_edit(request, pk):
 
 
 @landlord_required
+@owner_permission_required("tenants")
 @require_POST
 def tenant_create_account(request, pk):
-    tenant = get_object_or_404(Tenant, pk=pk)
+    tenant = get_object_or_404(Tenant, pk=pk, owner=request.owner)
     if tenant.user_id:
         messages.warning(request, "У арендатора уже есть учётная запись.")
         return redirect("manage:tenant_detail", pk=pk)
@@ -664,9 +757,10 @@ def tenant_create_account(request, pk):
 
 
 @landlord_required
+@owner_permission_required("tenants")
 @require_POST
 def tenant_max_link(request, pk):
-    tenant = get_object_or_404(Tenant, pk=pk)
+    tenant = get_object_or_404(Tenant, pk=pk, owner=request.owner)
     next_value = request.POST.get("next")
     back_url = reverse("manage:tenants")
     if next_value == "detail":
@@ -712,52 +806,145 @@ def my_max_link(request):
 
 
 @landlord_required
+@owner_permission_required("organization")
 def landlords(request):
-    landlord_list = (
-        Landlord.objects.annotate(buildings_count=Count("buildings"))
-        .order_by("name")
-    )
     return render(
         request,
         "manage/landlords.html",
-        {"section": "landlords", "landlords": landlord_list},
+        {
+            "section": "landlords",
+            "landlords": Landlord.objects.filter(pk=request.owner.pk).annotate(
+                buildings_count=Count("buildings")
+            ),
+        },
     )
 
 
 @landlord_required
-def landlord_create(request):
-    form = LandlordForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        landlord = form.save()
-        messages.success(request, f"Арендодатель «{landlord.name}» добавлен.")
-        return redirect(_safe_next(request, reverse("manage:landlords")))
-    return _render_form(
-        request,
-        form,
-        title="Новый арендодатель",
-        subtitle="Реквизиты подставляются в УПД и счета на оплату",
-        section="landlords",
-        back_url=reverse("manage:landlords"),
-        next_url=_safe_next(request, ""),
-    )
-
-
-@landlord_required
+@owner_permission_required("organization")
 def landlord_edit(request, pk):
-    landlord = get_object_or_404(Landlord, pk=pk)
+    if pk != request.owner.pk:
+        raise Http404("Собственник не найден.")
+    landlord = request.owner
     form = LandlordForm(request.POST or None, instance=landlord)
     if request.method == "POST" and form.is_valid():
         landlord = form.save()
-        messages.success(request, "Реквизиты арендодателя сохранены.")
+        messages.success(request, "Реквизиты собственника сохранены.")
         return redirect(_safe_next(request, reverse("manage:landlords")))
     return _render_form(
         request,
         form,
-        title=f"Арендодатель: {landlord.name}",
+        title=f"Собственник: {landlord.name}",
         section="landlords",
         back_url=reverse("manage:landlords"),
         next_url=_safe_next(request, ""),
     )
+
+
+# ---------------------------------------------------------------------------
+# Команда собственника
+# ---------------------------------------------------------------------------
+
+
+def _role_permissions_map():
+    return {
+        role: sorted(permissions)
+        for role, permissions in ROLE_DEFAULT_PERMISSIONS.items()
+    }
+
+
+@landlord_required
+@owner_role_required
+def team(request):
+    memberships = list(
+        OwnerMembership.objects.filter(owner=request.owner)
+        .select_related("user")
+        .prefetch_related("buildings")
+        .order_by("user__last_name", "user__first_name", "user__username")
+    )
+    return render(
+        request,
+        "manage/team.html",
+        {"section": "team", "memberships": memberships},
+    )
+
+
+@landlord_required
+@owner_role_required
+def team_create(request):
+    form = TeamCreateForm(request.POST or None, owner=request.owner)
+    if request.method == "POST" and form.is_valid():
+        user, password = form.save()
+        messages.success(
+            request,
+            f"Сотрудник добавлен. Логин: {user.username}, пароль: {password}. "
+            "Пароль показывается один раз — передайте его сотруднику.",
+        )
+        return redirect("manage:team")
+    return _render_form(
+        request,
+        form,
+        title="Новый сотрудник",
+        subtitle="Доступ к панели собственника по логину и паролю",
+        section="team",
+        back_url=reverse("manage:team"),
+        template="manage/team_form.html",
+        role_permissions=_role_permissions_map(),
+    )
+
+
+@landlord_required
+@owner_role_required
+def team_edit(request, pk):
+    membership = get_object_or_404(
+        OwnerMembership.objects.select_related("user", "owner"),
+        pk=pk,
+        owner=request.owner,
+    )
+    form = OwnerMembershipForm(
+        request.POST or None, instance=membership, owner=request.owner
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Права и доступные здания сохранены.")
+        return redirect("manage:team")
+    return _render_form(
+        request,
+        form,
+        title=f"Сотрудник: {membership.user}",
+        subtitle="Роль, права и доступные здания",
+        section="team",
+        back_url=reverse("manage:team"),
+        template="manage/team_form.html",
+        role_permissions=_role_permissions_map(),
+    )
+
+
+@landlord_required
+@owner_role_required
+@require_POST
+def team_delete(request, pk):
+    membership = get_object_or_404(
+        OwnerMembership.objects.select_related("user"),
+        pk=pk,
+        owner=request.owner,
+    )
+    if membership.user_id == request.user.pk:
+        messages.error(request, "Нельзя удалить из команды самого себя.")
+        return redirect("manage:team")
+    if membership.is_owner:
+        other_owners = OwnerMembership.objects.filter(
+            owner=request.owner, role=OwnerMembership.Role.OWNER
+        ).exclude(pk=membership.pk)
+        if not other_owners.exists():
+            messages.error(request, "В контуре должен остаться хотя бы один владелец.")
+            return redirect("manage:team")
+    user = membership.user
+    membership.delete()
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    messages.success(request, f"Сотрудник {user} удалён из команды.")
+    return redirect("manage:team")
 
 
 # ---------------------------------------------------------------------------
@@ -768,12 +955,16 @@ def landlord_edit(request, pk):
 @landlord_required
 def buildings(request):
     building_list = list(
-        Building.objects.select_related("landlord")
+        Building.objects.filter(pk__in=request.building_ids)
+        .select_related("landlord")
         .annotate(premises_count=Count("premises", distinct=True))
         .order_by("name")
     )
     occupied = (
-        Contract.objects.filter(status=Contract.Status.ACTIVE)
+        Contract.objects.filter(
+            status=Contract.Status.ACTIVE,
+            premises__building_id__in=request.building_ids,
+        )
         .values("premises__building_id")
         .annotate(total=Sum("area"))
     )
@@ -796,7 +987,9 @@ def buildings(request):
 @landlord_required
 def building_detail(request, pk):
     building = get_object_or_404(
-        Building.objects.select_related("landlord"), pk=pk
+        Building.objects.select_related("landlord"),
+        pk=pk,
+        pk__in=request.building_ids,
     )
     premises_list = list(
         building.premises.annotate(meters_count=Count("meters", distinct=True))
@@ -849,25 +1042,16 @@ def building_detail(request, pk):
 
 
 @landlord_required
+@owner_permission_required("properties")
 def building_create(request):
-    initial = {}
-    landlord_count = Landlord.objects.count()
-    if request.method == "GET" and landlord_count == 1:
-        initial["landlord"] = Landlord.objects.first().pk
-    form = BuildingForm(
-        request.POST or None, request.FILES or None, initial=initial
-    )
+    form = BuildingForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
-        building = form.save()
+        building = form.save(commit=False)
+        building.landlord = request.owner
+        building.save()
         messages.success(request, f"Здание «{building.name}» добавлено.")
         return redirect(
             _safe_next(request, reverse("manage:building_detail", args=[building.pk]))
-        )
-    notice = ""
-    if landlord_count == 0:
-        notice = (
-            "Сначала заведите арендодателя — его реквизиты нужны для документов: "
-            f'<a href="{reverse("manage:landlord_create")}">добавить арендодателя</a>.'
         )
     return _render_form(
         request,
@@ -877,13 +1061,13 @@ def building_create(request):
         section="buildings",
         back_url=reverse("manage:buildings"),
         next_url=_safe_next(request, ""),
-        notice=notice,
     )
 
 
 @landlord_required
+@owner_permission_required("properties")
 def building_edit(request, pk):
-    building = get_object_or_404(Building, pk=pk)
+    building = get_object_or_404(Building, pk=pk, pk__in=request.building_ids)
     form = BuildingForm(
         request.POST or None,
         request.FILES or None,
@@ -910,7 +1094,8 @@ def premises(request):
     building_filter = None
     building_id = request.GET.get("building") or ""
     premises_qs = (
-        Premises.objects.select_related("building")
+        Premises.objects.filter(building_id__in=request.building_ids)
+        .select_related("building")
         .annotate(meters_count=Count("meters", distinct=True))
         .prefetch_related(
             Prefetch(
@@ -923,28 +1108,36 @@ def premises(request):
         .order_by("building__name", "number")
     )
     if building_id.isdigit():
-        building_filter = Building.objects.filter(pk=int(building_id)).first()
+        building_filter = Building.objects.filter(
+            pk=int(building_id), pk__in=request.building_ids
+        ).first()
         if building_filter is not None:
             premises_qs = premises_qs.filter(building=building_filter)
     context = {
         "section": "premises",
         "premises": list(premises_qs),
-        "buildings": Building.objects.order_by("name"),
+        "buildings": request.accessible_buildings.order_by("name"),
         "building_filter": building_filter,
     }
     return render(request, "manage/premises.html", context)
 
 
 @landlord_required
+@owner_permission_required("properties")
 def premise_create(request):
     initial = {}
     building_id = request.GET.get("building") or ""
     if building_id.isdigit():
-        building = Building.objects.filter(pk=int(building_id)).first()
+        building = Building.objects.filter(
+            pk=int(building_id), pk__in=request.building_ids
+        ).first()
         if building is not None:
             initial["building"] = building.pk
     form = PremisesForm(
-        request.POST or None, request.FILES or None, initial=initial
+        request.POST or None,
+        request.FILES or None,
+        initial=initial,
+        buildings=request.accessible_buildings,
     )
     if request.method == "POST" and form.is_valid():
         premise = form.save()
@@ -967,12 +1160,16 @@ def premise_create(request):
 
 
 @landlord_required
+@owner_permission_required("properties")
 def premise_edit(request, pk):
-    premise = get_object_or_404(Premises, pk=pk)
+    premise = get_object_or_404(
+        Premises, pk=pk, building_id__in=request.building_ids
+    )
     form = PremisesForm(
         request.POST or None,
         request.FILES or None,
         instance=premise,
+        buildings=request.accessible_buildings,
     )
     if request.method == "POST" and form.is_valid():
         premise = form.save()
@@ -1007,11 +1204,16 @@ def contracts(request):
         status_filter = ""
 
     contracts_qs = (
-        Contract.objects.select_related("tenant", "premises__building")
+        Contract.objects.filter(
+            premises__building_id__in=request.building_ids
+        )
+        .select_related("tenant", "premises__building")
         .order_by("-starts_on", "number")
     )
     if building_id.isdigit():
-        building_filter = Building.objects.filter(pk=int(building_id)).first()
+        building_filter = Building.objects.filter(
+            pk=int(building_id), pk__in=request.building_ids
+        ).first()
         if building_filter is not None:
             contracts_qs = contracts_qs.filter(premises__building=building_filter)
     if status_filter:
@@ -1026,7 +1228,7 @@ def contracts(request):
     context = {
         "section": "contracts",
         "contracts": contract_list,
-        "buildings": Building.objects.order_by("name"),
+        "buildings": request.accessible_buildings.order_by("name"),
         "building_filter": building_filter,
         "status_filter": status_filter,
         "statuses": Contract.Status.choices,
@@ -1037,33 +1239,41 @@ def contracts(request):
     return render(request, "manage/contracts.html", context)
 
 
-def _premises_meta():
+def _premises_meta(buildings):
     return {
         str(premise.pk): {
             "area": str(premise.area),
             "building_area": str(premise.building.total_area),
             "title": str(premise),
         }
-        for premise in Premises.objects.select_related("building").order_by(
-            "building__name", "number"
-        )
+        for premise in Premises.objects.filter(building__in=buildings)
+        .select_related("building")
+        .order_by("building__name", "number")
     }
 
 
 @landlord_required
+@owner_permission_required("contracts")
 def contract_create(request):
     initial = {}
     tenant_id = request.GET.get("tenant") or ""
     premises_id = request.GET.get("premises") or ""
     if tenant_id.isdigit():
-        initial["tenant"] = tenant_id
+        if Tenant.objects.filter(pk=int(tenant_id), owner=request.owner).exists():
+            initial["tenant"] = tenant_id
     if premises_id.isdigit():
-        initial["premises"] = premises_id
-        premise = Premises.objects.filter(pk=int(premises_id)).first()
+        premise = Premises.objects.filter(
+            pk=int(premises_id), building_id__in=request.building_ids
+        ).first()
         if premise is not None:
+            initial["premises"] = premises_id
             initial["area"] = premise.area
     form = ContractForm(
-        request.POST or None, request.FILES or None, initial=initial
+        request.POST or None,
+        request.FILES or None,
+        initial=initial,
+        owner=request.owner,
+        buildings=request.accessible_buildings,
     )
     if request.method == "POST" and form.is_valid():
         contract = form.save()
@@ -1072,11 +1282,11 @@ def contract_create(request):
             _safe_next(request, reverse("manage:contract_detail", args=[contract.pk]))
         )
     notice_parts = []
-    if not Tenant.objects.exists():
+    if not Tenant.objects.filter(owner=request.owner).exists():
         notice_parts.append(
             f'<a href="{reverse("manage:tenant_create")}">добавить арендатора</a>'
         )
-    if not Premises.objects.exists():
+    if not Premises.objects.filter(building_id__in=request.building_ids).exists():
         notice_parts.append(
             f'<a href="{reverse("manage:premise_create")}">добавить помещение</a>'
         )
@@ -1093,19 +1303,24 @@ def contract_create(request):
         next_url=_safe_next(request, ""),
         notice=notice,
         template="manage/contract_form.html",
-        premises_meta=_premises_meta(),
+        premises_meta=_premises_meta(request.accessible_buildings),
     )
 
 
 @landlord_required
+@owner_permission_required("contracts")
 def contract_edit(request, pk):
     contract = get_object_or_404(
-        Contract.objects.select_related("tenant", "premises__building"), pk=pk
+        Contract.objects.select_related("tenant", "premises__building"),
+        pk=pk,
+        premises__building_id__in=request.building_ids,
     )
     form = ContractForm(
         request.POST or None,
         request.FILES or None,
         instance=contract,
+        owner=request.owner,
+        buildings=request.accessible_buildings,
     )
     if request.method == "POST" and form.is_valid():
         contract = form.save()
@@ -1121,7 +1336,7 @@ def contract_edit(request, pk):
         back_url=reverse("manage:contract_detail", args=[contract.pk]),
         next_url=_safe_next(request, ""),
         template="manage/contract_form.html",
-        premises_meta=_premises_meta(),
+        premises_meta=_premises_meta(request.accessible_buildings),
     )
 
 
@@ -1132,6 +1347,7 @@ def contract_detail(request, pk):
             "tenant", "premises__building__landlord"
         ),
         pk=pk,
+        premises__building_id__in=request.building_ids,
     )
     equipment_items = list(
         contract.equipment_items.select_related("equipment").order_by(
@@ -1172,10 +1388,17 @@ def contract_detail(request, pk):
 
 
 @landlord_required
+@owner_permission_required("contracts")
 def contract_equipment_create(request, contract_pk):
-    contract = get_object_or_404(Contract, pk=contract_pk)
+    contract = get_object_or_404(
+        Contract,
+        pk=contract_pk,
+        premises__building_id__in=request.building_ids,
+    )
     instance = ContractEquipment(contract=contract)
-    form = ContractEquipmentForm(request.POST or None, instance=instance)
+    form = ContractEquipmentForm(
+        request.POST or None, instance=instance, owner=request.owner
+    )
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Оборудование добавлено в договор.")
@@ -1192,10 +1415,17 @@ def contract_equipment_create(request, contract_pk):
 
 
 @landlord_required
+@owner_permission_required("contracts")
 def contract_equipment_edit(request, contract_pk, pk):
-    contract = get_object_or_404(Contract, pk=contract_pk)
+    contract = get_object_or_404(
+        Contract,
+        pk=contract_pk,
+        premises__building_id__in=request.building_ids,
+    )
     item = get_object_or_404(ContractEquipment, pk=pk, contract=contract)
-    form = ContractEquipmentForm(request.POST or None, instance=item)
+    form = ContractEquipmentForm(
+        request.POST or None, instance=item, owner=request.owner
+    )
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Позиция оборудования сохранена.")
@@ -1212,9 +1442,14 @@ def contract_equipment_edit(request, contract_pk, pk):
 
 
 @landlord_required
+@owner_permission_required("contracts")
 @require_POST
 def contract_equipment_delete(request, contract_pk, pk):
-    contract = get_object_or_404(Contract, pk=contract_pk)
+    contract = get_object_or_404(
+        Contract,
+        pk=contract_pk,
+        premises__building_id__in=request.building_ids,
+    )
     item = get_object_or_404(ContractEquipment, pk=pk, contract=contract)
     item.delete()
     messages.success(request, "Позиция оборудования удалена из договора.")
@@ -1224,7 +1459,7 @@ def contract_equipment_delete(request, contract_pk, pk):
 @landlord_required
 def equipment(request):
     equipment_list = list(
-        Equipment.objects.prefetch_related(
+        Equipment.objects.filter(owner=request.owner).prefetch_related(
             Prefetch(
                 "contract_items",
                 queryset=ContractEquipment.objects.filter(
@@ -1249,10 +1484,13 @@ def equipment(request):
 
 
 @landlord_required
+@owner_permission_required("equipment")
 def equipment_create(request):
     form = EquipmentForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        item = form.save()
+        item = form.save(commit=False)
+        item.owner = request.owner
+        item.save()
         messages.success(request, f"Оборудование «{item.name}» добавлено.")
         return redirect(_safe_next(request, reverse("manage:equipment")))
     return _render_form(
@@ -1267,8 +1505,9 @@ def equipment_create(request):
 
 
 @landlord_required
+@owner_permission_required("equipment")
 def equipment_edit(request, pk):
-    item = get_object_or_404(Equipment, pk=pk)
+    item = get_object_or_404(Equipment, pk=pk, owner=request.owner)
     form = EquipmentForm(request.POST or None, instance=item)
     if request.method == "POST" and form.is_valid():
         item = form.save()
@@ -1294,17 +1533,20 @@ def services(request):
     building_filter = None
     building_id = request.GET.get("building") or ""
     services_qs = (
-        UtilityService.objects.select_related("building", "building_meter")
+        UtilityService.objects.filter(building_id__in=request.building_ids)
+        .select_related("building", "building_meter")
         .order_by("building__name", "kind", "name")
     )
     if building_id.isdigit():
-        building_filter = Building.objects.filter(pk=int(building_id)).first()
+        building_filter = Building.objects.filter(
+            pk=int(building_id), pk__in=request.building_ids
+        ).first()
         if building_filter is not None:
             services_qs = services_qs.filter(building=building_filter)
     context = {
         "section": "services",
         "services": list(services_qs),
-        "buildings": Building.objects.order_by("name"),
+        "buildings": request.accessible_buildings.order_by("name"),
         "building_filter": building_filter,
         "kinds": UtilityService.Kind.choices,
         "allocations": UtilityService.Allocation.choices,
@@ -1313,14 +1555,21 @@ def services(request):
 
 
 @landlord_required
+@owner_permission_required("metering")
 def service_create(request):
     initial = {}
     building_id = request.GET.get("building") or ""
     if building_id.isdigit():
-        building = Building.objects.filter(pk=int(building_id)).first()
+        building = Building.objects.filter(
+            pk=int(building_id), pk__in=request.building_ids
+        ).first()
         if building is not None:
             initial["building"] = building.pk
-    form = UtilityServiceForm(request.POST or None, initial=initial)
+    form = UtilityServiceForm(
+        request.POST or None,
+        initial=initial,
+        buildings=request.accessible_buildings,
+    )
     if request.method == "POST" and form.is_valid():
         service = form.save()
         messages.success(request, f"Услуга «{service.name}» добавлена.")
@@ -1337,9 +1586,16 @@ def service_create(request):
 
 
 @landlord_required
+@owner_permission_required("metering")
 def service_edit(request, pk):
-    service = get_object_or_404(UtilityService, pk=pk)
-    form = UtilityServiceForm(request.POST or None, instance=service)
+    service = get_object_or_404(
+        UtilityService, pk=pk, building_id__in=request.building_ids
+    )
+    form = UtilityServiceForm(
+        request.POST or None,
+        instance=service,
+        buildings=request.accessible_buildings,
+    )
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Услуга сохранена.")
@@ -1358,7 +1614,8 @@ def service_edit(request, pk):
 @landlord_required
 def meters(request):
     meter_list = list(
-        Meter.objects.select_related("premises__building", "service")
+        Meter.objects.filter(premises__building_id__in=request.building_ids)
+        .select_related("premises__building", "service")
         .prefetch_related(
             Prefetch(
                 "readings",
@@ -1377,7 +1634,8 @@ def meters(request):
         meter.latest_reading = meter.recent_readings[0] if meter.recent_readings else None
 
     building_meter_list = list(
-        BuildingMeter.objects.select_related("service__building")
+        BuildingMeter.objects.filter(service__building_id__in=request.building_ids)
+        .select_related("service__building")
         .prefetch_related(
             Prefetch(
                 "readings",
@@ -1402,8 +1660,11 @@ def meters(request):
 
 
 @landlord_required
+@owner_permission_required("metering")
 def meter_create(request):
-    form = MeterForm(request.POST or None)
+    form = MeterForm(
+        request.POST or None, buildings=request.accessible_buildings
+    )
     if request.method == "POST" and form.is_valid():
         meter = form.save()
         messages.success(request, f"Счётчик {meter.serial_number} добавлен.")
@@ -1420,9 +1681,16 @@ def meter_create(request):
 
 
 @landlord_required
+@owner_permission_required("metering")
 def meter_edit(request, pk):
-    meter = get_object_or_404(Meter, pk=pk)
-    form = MeterForm(request.POST or None, instance=meter)
+    meter = get_object_or_404(
+        Meter, pk=pk, premises__building_id__in=request.building_ids
+    )
+    form = MeterForm(
+        request.POST or None,
+        instance=meter,
+        buildings=request.accessible_buildings,
+    )
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Счётчик сохранён.")
@@ -1439,6 +1707,7 @@ def meter_edit(request, pk):
 
 
 @landlord_required
+@owner_permission_required("metering")
 def building_meter_create(request):
     initial = {}
     service_id = request.GET.get("service") or ""
@@ -1446,10 +1715,15 @@ def building_meter_create(request):
         service = UtilityService.objects.filter(
             pk=int(service_id),
             allocation=UtilityService.Allocation.AREA_SHARE,
+            building_id__in=request.building_ids,
         ).first()
         if service is not None:
             initial["service"] = service.pk
-    form = BuildingMeterForm(request.POST or None, initial=initial)
+    form = BuildingMeterForm(
+        request.POST or None,
+        initial=initial,
+        buildings=request.accessible_buildings,
+    )
     if request.method == "POST" and form.is_valid():
         meter = form.save()
         messages.success(request, f"Общедомовой счётчик {meter.serial_number} добавлен.")
@@ -1466,11 +1740,19 @@ def building_meter_create(request):
 
 
 @landlord_required
+@owner_permission_required("metering")
 def building_meter_edit(request, pk):
     meter = get_object_or_404(
-        BuildingMeter.objects.select_related("service__building"), pk=pk
+        BuildingMeter.objects.filter(
+            service__building_id__in=request.building_ids
+        ).select_related("service__building"),
+        pk=pk,
     )
-    form = BuildingMeterForm(request.POST or None, instance=meter)
+    form = BuildingMeterForm(
+        request.POST or None,
+        instance=meter,
+        buildings=request.accessible_buildings,
+    )
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Общедомовой счётчик сохранён.")
@@ -1493,11 +1775,14 @@ def building_charges(request):
         UtilityService.objects.filter(
             is_active=True,
             allocation=UtilityService.Allocation.AREA_SHARE,
+            building_id__in=request.building_ids,
         )
         .select_related("building", "building_meter")
         .order_by("building__name", "kind", "name")
     )
     if request.method == "POST":
+        if not request.owner_membership.has_permission("metering"):
+            raise PermissionDenied
         saved = 0
         errors = []
         for service in services_list:
@@ -1575,12 +1860,15 @@ def building_charges(request):
 
 
 @landlord_required
+@owner_permission_required("finance")
 @require_POST
 def accrual_generate(request):
     period = _period(request)
     force = bool(request.POST.get("force"))
     issue = bool(request.POST.get("issue"))
-    accruals_list, errors = build_month(period, force=force)
+    accruals_list, errors = build_month(
+        period, force=force, building_ids=request.building_ids
+    )
     documents_count = 0
     if issue:
         for accrual in accruals_list:
@@ -1601,12 +1889,24 @@ def accrual_generate(request):
 @landlord_required
 def payments(request):
     payment_list = list(
-        Payment.objects.select_related(
+        Payment.objects.filter(
+            contract__premises__building_id__in=request.building_ids
+        ).select_related(
             "contract__tenant", "contract__premises__building", "accrual", "created_by"
         ).order_by("-paid_on", "-id")[:500]
     )
-    paid_total = Payment.objects.aggregate(total=Sum("amount"))["total"] or ZERO
-    accrued_total = Accrual.objects.aggregate(total=Sum("total_amount"))["total"] or ZERO
+    paid_total = (
+        Payment.objects.filter(
+            contract__premises__building_id__in=request.building_ids
+        ).aggregate(total=Sum("amount"))["total"]
+        or ZERO
+    )
+    accrued_total = (
+        Accrual.objects.filter(
+            contract__premises__building_id__in=request.building_ids
+        ).aggregate(total=Sum("total_amount"))["total"]
+        or ZERO
+    )
     return render(
         request,
         "manage/payments.html",
@@ -1621,22 +1921,30 @@ def payments(request):
 
 
 @landlord_required
+@owner_permission_required("finance")
 def payment_new(request):
     initial = {}
     contract_id = request.GET.get("contract") or ""
     if contract_id.isdigit():
-        contract = Contract.objects.filter(pk=int(contract_id)).first()
+        contract = Contract.objects.filter(
+            pk=int(contract_id), premises__building_id__in=request.building_ids
+        ).first()
         if contract is not None:
             initial["contract"] = contract.pk
     accrual_id = request.GET.get("accrual") or ""
     if accrual_id.isdigit():
         accrual = Accrual.objects.select_related("contract").filter(
-            pk=int(accrual_id)
+            pk=int(accrual_id),
+            contract__premises__building_id__in=request.building_ids,
         ).first()
         if accrual is not None:
             initial["accrual"] = accrual.pk
             initial["contract"] = accrual.contract_id
-    form = PaymentForm(request.POST or None, initial=initial)
+    form = PaymentForm(
+        request.POST or None,
+        initial=initial,
+        buildings=request.accessible_buildings,
+    )
     if request.method == "POST" and form.is_valid():
         payment = form.save(commit=False)
         payment.created_by = request.user
@@ -1664,7 +1972,9 @@ def payment_new(request):
 @landlord_required
 def documents(request):
     document_list = list(
-        ClosingDocument.objects.select_related(
+        ClosingDocument.objects.filter(
+            accrual__contract__premises__building_id__in=request.building_ids
+        ).select_related(
             "accrual__contract__tenant",
             "accrual__contract__premises__building",
         ).order_by("-doc_date", "-id")[:500]

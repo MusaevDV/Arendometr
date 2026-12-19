@@ -30,7 +30,7 @@ class BuildingForm(forms.ModelForm):
         model = Building
         fields = (
             "name", "address", "total_area", "floors", "built_year",
-            "landlord", "plan", "comment",
+            "plan", "comment",
         )
         widgets = {
             "total_area": MONEY_WIDGET,
@@ -49,6 +49,10 @@ class PremisesForm(forms.ModelForm):
             "area": MONEY_WIDGET,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
+
+    def __init__(self, *args, buildings, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["building"].queryset = buildings.order_by("name")
 
 
 class TenantForm(forms.ModelForm):
@@ -85,6 +89,15 @@ class ContractForm(forms.ModelForm):
             "file": forms.ClearableFileInput(attrs={"accept": ".pdf"}),
         }
 
+    def __init__(self, *args, owner, buildings, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["tenant"].queryset = Tenant.objects.filter(owner=owner).order_by(
+            "name"
+        )
+        self.fields["premises"].queryset = Premises.objects.filter(
+            building__in=buildings
+        ).select_related("building").order_by("building__name", "number")
+
 
 class EquipmentForm(forms.ModelForm):
     class Meta:
@@ -114,6 +127,12 @@ class ContractEquipmentForm(forms.ModelForm):
             "ends_on": DATE_WIDGET,
         }
 
+    def __init__(self, *args, owner, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["equipment"].queryset = Equipment.objects.filter(
+            owner=owner
+        ).order_by("name")
+
 
 class UtilityServiceForm(forms.ModelForm):
     class Meta:
@@ -123,11 +142,16 @@ class UtilityServiceForm(forms.ModelForm):
             "tariff": PERCENT_WIDGET,
         }
 
+    def __init__(self, *args, buildings, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["building"].queryset = buildings.order_by("name")
 
-def _services_for_meter(instance):
+
+def _services_for_meter(instance, buildings):
     """Услуги, к которым имеет смысл привязывать счётчик этого вида."""
     queryset = UtilityService.objects.filter(
-        allocation=UtilityService.Allocation.METER
+        allocation=UtilityService.Allocation.METER,
+        building__in=buildings,
     ).select_related("building")
     if instance.pk and instance.service_id:
         # Не ломаем редактирование старой записи с нестандартной услугой.
@@ -148,14 +172,18 @@ class MeterForm(forms.ModelForm):
             "verified_until": DATE_WIDGET,
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, buildings, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["service"].queryset = _services_for_meter(self.instance)
+        self.fields["premises"].queryset = Premises.objects.filter(
+            building__in=buildings
+        ).select_related("building").order_by("building__name", "number")
+        self.fields["service"].queryset = _services_for_meter(self.instance, buildings)
 
 
-def _services_for_building_meter(instance):
+def _services_for_building_meter(instance, buildings):
     queryset = UtilityService.objects.filter(
-        allocation=UtilityService.Allocation.AREA_SHARE
+        allocation=UtilityService.Allocation.AREA_SHARE,
+        building__in=buildings,
     ).select_related("building")
     if instance.pk and instance.service_id:
         queryset = queryset | UtilityService.objects.filter(pk=instance.service_id)
@@ -175,9 +203,11 @@ class BuildingMeterForm(forms.ModelForm):
             "verified_until": DATE_WIDGET,
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, buildings, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["service"].queryset = _services_for_building_meter(self.instance)
+        self.fields["service"].queryset = _services_for_building_meter(
+            self.instance, buildings
+        )
 
 
 class PaymentForm(forms.ModelForm):
@@ -189,10 +219,14 @@ class PaymentForm(forms.ModelForm):
             "amount": MONEY_WIDGET,
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, buildings, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["contract"].queryset = Contract.objects.filter(
+            premises__building__in=buildings
+        ).select_related("tenant", "premises__building").order_by("number")
         self.fields["accrual"].queryset = (
-            Accrual.objects.select_related("contract")
+            Accrual.objects.filter(contract__premises__building__in=buildings)
+            .select_related("contract")
             .order_by("-period", "contract__number")
         )
         self.fields["accrual"].help_text = (

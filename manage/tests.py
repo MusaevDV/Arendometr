@@ -1,3 +1,4 @@
+import re
 import tempfile
 from datetime import date
 from decimal import Decimal
@@ -6,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from accounts.models import OwnerMembership
 from billing.models import Accrual, AccrualLine, Payment
 from billing.services import build_accrual
 from buildings.models import Building, Landlord, Premises
@@ -41,6 +43,11 @@ class ManageBase(TestCase):
             kind=Landlord.Kind.IP, name="ИП Смирнов", inn="770123456789"
         )
         cls.landlord = landlord
+        cls.owner_membership = OwnerMembership.objects.create(
+            user=cls.landlord_user,
+            owner=landlord,
+            role=OwnerMembership.Role.OWNER,
+        )
         cls.building = Building.objects.create(
             landlord=landlord, name="БЦ «Меридиан»", address="Москва",
             total_area=Decimal("1000.00"),
@@ -70,7 +77,9 @@ class ManageBase(TestCase):
             meter=cls.gas_meter, period=PREV, value=Decimal("1000")
         )
 
-        cls.tenant = Tenant.objects.create(kind=Tenant.Kind.IP, name="Петров")
+        cls.tenant = Tenant.objects.create(
+            kind=Tenant.Kind.IP, name="Петров", owner=landlord
+        )
         cls.tenant.user = cls.tenant_user
         cls.tenant.save(update_fields=["user"])
         cls.contract = Contract.objects.create(
@@ -97,6 +106,15 @@ class ManageAccessTests(ManageBase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Панель управления")
         self.assertContains(response, "Занято площади")
+
+    def test_landlord_without_membership_has_no_panel_access(self):
+        User = get_user_model()
+        stranger = User.objects.create_user(
+            username="stranger", password="pass12345", role=User.Role.LANDLORD
+        )
+        self.client.force_login(stranger)
+        response = self.client.get(reverse("manage:dashboard"))
+        self.assertEqual(response.status_code, 403)
 
 
 class ReadingsTests(ManageBase):
@@ -284,8 +302,10 @@ class ManagePanelUrls:
             reverse("manage:payment_new"),
             reverse("manage:documents"),
             reverse("manage:landlords"),
-            reverse("manage:landlord_create"),
             reverse("manage:landlord_edit", args=[self.landlord.pk]),
+            reverse("manage:team"),
+            reverse("manage:team_create"),
+            reverse("manage:team_edit", args=[self.owner_membership.pk]),
         ]
 
 
@@ -320,6 +340,7 @@ class PanelPagesTests(ManagePanelUrls, ManageBase):
         cls.equipment = Equipment.objects.create(
             name="Кофемашина", category="Техника", inventory_number="K-1",
             purchase_price=Decimal("50000.00"), monthly_rate=Decimal("3000.00"),
+            owner=cls.landlord,
         )
         cls.contract_equipment = ContractEquipment.objects.create(
             contract=cls.contract, equipment=cls.equipment,
@@ -479,6 +500,7 @@ class BuildingPanelTests(ManageBase):
         )
         self.assertEqual(response.status_code, 302)
         equipment = Equipment.objects.get(name="Принтер")
+        self.assertEqual(equipment.owner, self.landlord)
 
         response = self.client.post(
             reverse("manage:equipment_edit", args=[equipment.pk]),
@@ -494,22 +516,16 @@ class BuildingPanelTests(ManageBase):
         self.assertEqual(equipment.monthly_rate, Decimal("1700.00"))
 
         response = self.client.post(
-            reverse("manage:landlord_create"),
-            {"kind": "llc", "name": "ООО Второй арендодатель", "inn": "7700000000"},
-        )
-        self.assertEqual(response.status_code, 302)
-        landlord = Landlord.objects.get(name="ООО Второй арендодатель")
-        response = self.client.post(
-            reverse("manage:landlord_edit", args=[landlord.pk]),
+            reverse("manage:landlord_edit", args=[self.landlord.pk]),
             {
-                "kind": "llc", "name": "ООО Второй арендодатель",
+                "kind": "ip", "name": "ИП Смирнов Алексей Петрович",
                 "inn": "7700000001", "is_vat_payer": "on",
             },
         )
         self.assertEqual(response.status_code, 302)
-        landlord.refresh_from_db()
-        self.assertEqual(landlord.inn, "7700000001")
-        self.assertTrue(landlord.is_vat_payer)
+        self.landlord.refresh_from_db()
+        self.assertEqual(self.landlord.inn, "7700000001")
+        self.assertTrue(self.landlord.is_vat_payer)
 
     def test_building_charges_saved(self):
         response = self.client.post(
@@ -542,6 +558,7 @@ class TenantPanelTests(ManageBase):
         self.assertEqual(response.status_code, 302)
         tenant = Tenant.objects.get(name="ООО Новая компания")
         self.assertEqual(tenant.display_name, "Новая")
+        self.assertEqual(tenant.owner, self.landlord)
 
         response = self.client.post(
             reverse("manage:tenant_edit", args=[tenant.pk]),
@@ -558,7 +575,8 @@ class TenantPanelTests(ManageBase):
     def test_tenant_account_created_once(self):
         User = get_user_model()
         tenant = Tenant.objects.create(
-            kind=Tenant.Kind.IP, name="Клиент", email="client@example.com"
+            kind=Tenant.Kind.IP, name="Клиент", email="client@example.com",
+            owner=self.landlord,
         )
         response = self.client.post(
             reverse("manage:tenant_create_account", args=[tenant.pk]), follow=True
@@ -639,7 +657,7 @@ class ContractPanelTests(ManageBase):
 
     def test_contract_equipment_crud(self):
         equipment = Equipment.objects.create(
-            name="Кулер", monthly_rate=Decimal("2000.00")
+            name="Кулер", monthly_rate=Decimal("2000.00"), owner=self.landlord
         )
         response = self.client.post(
             reverse("manage:contract_equipment_create", args=[self.contract.pk]),
@@ -674,7 +692,7 @@ class ContractPanelTests(ManageBase):
 
     def test_contract_equipment_busy_is_rejected(self):
         equipment = Equipment.objects.create(
-            name="Кондиционер", monthly_rate=Decimal("3000.00")
+            name="Кондиционер", monthly_rate=Decimal("3000.00"), owner=self.landlord
         )
         ContractEquipment.objects.create(
             contract=self.contract, equipment=equipment,
@@ -730,3 +748,278 @@ class FinancePanelTests(ManageBase):
         self.assertEqual(accrual.status, Accrual.Status.ISSUED)
         self.assertEqual(accrual.total_amount, Decimal("100000.00"))
         self.assertEqual(accrual.documents.count(), 2)
+
+
+class TeamPanelTests(ManageBase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.other_building = Building.objects.create(
+            landlord=cls.landlord, name="Второе здание", address="Москва",
+            total_area=Decimal("500.00"),
+        )
+        cls.other_premises = Premises.objects.create(
+            building=cls.other_building, number="201", area=Decimal("50.00")
+        )
+        cls.other_tenant = Tenant.objects.create(
+            kind=Tenant.Kind.LLC, name="ООО Второй арендатор", owner=cls.landlord
+        )
+        cls.other_contract = Contract.objects.create(
+            number="2", signed_on=date(2026, 1, 1), starts_on=date(2026, 1, 1),
+            tenant=cls.other_tenant, premises=cls.other_premises,
+            area=Decimal("50.00"), rent_rate=Decimal("1000.00"),
+        )
+
+    def test_owner_creates_manager(self):
+        self.client.force_login(self.landlord_user)
+        response = self.client.post(
+            reverse("manage:team_create"),
+            {
+                "last_name": "Иванов", "first_name": "Иван",
+                "email": "Manager@Example.com", "role": "manager",
+                "permissions": ["properties", "metering"],
+                "buildings": [self.building.pk],
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Пароль показывается один раз")
+        password = re.search(
+            r"пароль: ([A-Za-z0-9]+)", response.content.decode()
+        ).group(1)
+        User = get_user_model()
+        user = User.objects.get(username="manager@example.com")
+        membership = user.owner_membership
+        self.assertEqual(membership.owner, self.landlord)
+        self.assertEqual(membership.role, OwnerMembership.Role.MANAGER)
+        self.assertEqual(set(membership.effective_permissions()), {"properties", "metering"})
+        self.assertEqual(list(membership.buildings.all()), [self.building])
+        self.client.logout()
+        self.assertTrue(
+            self.client.login(username="manager@example.com", password=password)
+        )
+
+    def test_manager_sees_only_assigned_building(self):
+        User = get_user_model()
+        manager = User.objects.create_user(
+            username="manager", password="pass12345", role=User.Role.LANDLORD
+        )
+        membership = OwnerMembership.objects.create(
+            user=manager, owner=self.landlord, role=OwnerMembership.Role.MANAGER,
+            permissions=["properties", "contracts"],
+        )
+        membership.buildings.set([self.building])
+        self.client.force_login(manager)
+
+        self.assertEqual(
+            self.client.get(reverse("manage:building_detail", args=[self.building.pk])).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(reverse("manage:building_detail", args=[self.other_building.pk])).status_code,
+            404,
+        )
+        buildings = self.client.get(reverse("manage:buildings"))
+        self.assertContains(buildings, self.building.name)
+        self.assertNotContains(buildings, self.other_building.name)
+        contracts = self.client.get(reverse("manage:contracts"))
+        self.assertContains(contracts, "№ 1")
+        self.assertNotContains(contracts, "№ 2")
+        self.assertEqual(
+            self.client.get(reverse("manage:contract_detail", args=[self.other_contract.pk])).status_code,
+            404,
+        )
+        self.assertNotContains(
+            self.client.get(reverse("manage:premise_create")),
+            self.other_building.name,
+        )
+        self.assertEqual(self.client.get(reverse("manage:team")).status_code, 403)
+
+    def test_manager_action_permissions(self):
+        User = get_user_model()
+        manager = User.objects.create_user(
+            username="manager2", password="pass12345", role=User.Role.LANDLORD
+        )
+        membership = OwnerMembership.objects.create(
+            user=manager, owner=self.landlord, role=OwnerMembership.Role.MANAGER,
+            permissions=["properties"],
+        )
+        membership.buildings.set([self.building])
+        self.client.force_login(manager)
+
+        self.assertEqual(
+            self.client.get(reverse("manage:building_edit", args=[self.building.pk])).status_code,
+            200,
+        )
+        self.assertEqual(self.client.get(reverse("manage:tenant_create")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("manage:accrual_create")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("manage:equipment_create")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("manage:readings")).status_code, 200)
+        response = self.client.post(
+            reverse("manage:readings"),
+            {"period": "2026-11", "kind": "all", f"meter_{self.meter.pk}": "1001"},
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_team_edit_updates_permissions_and_last_owner_is_protected(self):
+        self.client.force_login(self.landlord_user)
+        User = get_user_model()
+        manager = User.objects.create_user(
+            username="manager3", password="pass12345", role=User.Role.LANDLORD
+        )
+        membership = OwnerMembership.objects.create(
+            user=manager, owner=self.landlord, role=OwnerMembership.Role.MANAGER,
+            permissions=["properties"],
+        )
+        membership.buildings.set([self.building])
+        form_response = self.client.get(
+            reverse("manage:team_edit", args=[membership.pk])
+        )
+        self.assertEqual(form_response.status_code, 200)
+        self.assertEqual(
+            list(form_response.context["form"]["buildings"].value()),
+            [self.building.pk],
+        )
+        self.assertEqual(
+            list(form_response.context["form"]["permissions"].value()),
+            ["properties"],
+        )
+        response = self.client.post(
+            reverse("manage:team_edit", args=[membership.pk]),
+            {
+                "role": "viewer", "permissions": [],
+                "buildings": [self.other_building.pk],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        membership.refresh_from_db()
+        self.assertEqual(membership.role, OwnerMembership.Role.VIEWER)
+        self.assertEqual(list(membership.buildings.all()), [self.other_building])
+
+        response = self.client.post(
+            reverse("manage:team_edit", args=[self.owner_membership.pk]),
+            {
+                "role": "manager", "permissions": ["properties"],
+                "buildings": [self.building.pk],
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "В контуре должен остаться хотя бы один владелец")
+        self.owner_membership.refresh_from_db()
+        self.assertEqual(self.owner_membership.role, OwnerMembership.Role.OWNER)
+
+    def test_team_delete_removes_access(self):
+        self.client.force_login(self.landlord_user)
+        User = get_user_model()
+        manager = User.objects.create_user(
+            username="manager4", password="pass12345", role=User.Role.LANDLORD
+        )
+        membership = OwnerMembership.objects.create(
+            user=manager, owner=self.landlord, role=OwnerMembership.Role.MANAGER,
+        )
+        membership.buildings.set([self.building])
+        response = self.client.post(reverse("manage:team_delete", args=[membership.pk]))
+        self.assertEqual(response.status_code, 302)
+        manager.refresh_from_db()
+        self.assertFalse(OwnerMembership.objects.filter(pk=membership.pk).exists())
+        self.assertFalse(manager.is_active)
+        self.assertFalse(self.client.login(username="manager4", password="pass12345"))
+
+
+class OwnerIsolationTests(ManageBase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        User = get_user_model()
+        cls.other_owner = Landlord.objects.create(
+            kind=Landlord.Kind.LLC, name="ООО Другой собственник"
+        )
+        cls.other_user = User.objects.create_user(
+            username="other_owner", password="pass12345", role=User.Role.LANDLORD
+        )
+        OwnerMembership.objects.create(
+            user=cls.other_user, owner=cls.other_owner,
+            role=OwnerMembership.Role.OWNER,
+        )
+        cls.other_building = Building.objects.create(
+            landlord=cls.other_owner, name="Чужое здание",
+            address="Другой адрес", total_area=Decimal("700.00"),
+        )
+        cls.other_premises = Premises.objects.create(
+            building=cls.other_building, number="1", area=Decimal("50.00")
+        )
+        cls.other_service = UtilityService.objects.create(
+            building=cls.other_building, kind=UtilityService.Kind.ELECTRICITY,
+            name="Чужая услуга", allocation=UtilityService.Allocation.METER,
+            tariff=Decimal("5.0000"),
+        )
+        cls.other_tenant = Tenant.objects.create(
+            kind=Tenant.Kind.LLC, name="ООО Чужой арендатор", owner=cls.other_owner
+        )
+        cls.other_contract = Contract.objects.create(
+            number="999", signed_on=date(2026, 1, 1), starts_on=date(2026, 1, 1),
+            tenant=cls.other_tenant, premises=cls.other_premises,
+            area=Decimal("50.00"), rent_rate=Decimal("1000.00"),
+        )
+        cls.other_equipment = Equipment.objects.create(
+            name="Чужое оборудование", owner=cls.other_owner,
+            monthly_rate=Decimal("1000.00"),
+        )
+
+    def setUp(self):
+        self.client.force_login(self.landlord_user)
+
+    def test_other_owner_objects_are_not_accessible(self):
+        self.assertEqual(
+            self.client.get(reverse("manage:building_detail", args=[self.other_building.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse("manage:tenant_detail", args=[self.other_tenant.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse("manage:contract_detail", args=[self.other_contract.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse("manage:equipment_edit", args=[self.other_equipment.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse("manage:service_edit", args=[self.other_service.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse("manage:tenant_edit", args=[self.other_tenant.pk])).status_code,
+            404,
+        )
+
+    def test_lists_do_not_show_other_owner_data(self):
+        self.assertNotContains(
+            self.client.get(reverse("manage:buildings")), self.other_building.name
+        )
+        self.assertNotContains(
+            self.client.get(reverse("manage:tenants")), self.other_tenant.name
+        )
+        self.assertNotContains(
+            self.client.get(reverse("manage:contracts")), "№ 999"
+        )
+        self.assertNotContains(
+            self.client.get(reverse("manage:equipment")), self.other_equipment.name
+        )
+        contract_form = self.client.get(reverse("manage:contract_create"))
+        self.assertContains(contract_form, self.tenant.name)
+        self.assertNotContains(contract_form, self.other_tenant.name)
+
+    def test_accrual_generate_is_limited_to_owner_buildings(self):
+        response = self.client.post(
+            reverse("manage:accrual_generate"), {"period": "2026-11"}
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            Accrual.objects.filter(contract=self.contract, period=PERIOD).exists()
+        )
+        self.assertFalse(
+            Accrual.objects.filter(contract=self.other_contract, period=PERIOD).exists()
+        )

@@ -6,6 +6,7 @@ import tempfile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from accounts.models import OwnerMembership
 from billing.models import Accrual
 from billing.services import build_accrual, month_start
 from buildings.models import Building, Landlord, Premises
@@ -63,6 +64,11 @@ class PortalTests(TestCase):
         cls.other_tenant.save(update_fields=["user"])
         cls.landlord_user = User.objects.create_user(
             username="owner", password="pass12345", role=User.Role.LANDLORD
+        )
+        OwnerMembership.objects.create(
+            user=cls.landlord_user,
+            owner=cls.landlord,
+            role=OwnerMembership.Role.OWNER,
         )
 
         cls.accrual = build_accrual(cls.contract, PERIOD)

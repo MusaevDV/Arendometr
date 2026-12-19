@@ -8,8 +8,8 @@
     <p class="muted">{{ month|date:"F Y" }} · всё, что происходит с арендой, на одном экране</p>
   </div>
   <div class="quick-actions">
-    <a class="btn btn-primary" href="{% url 'manage:readings' %}">Внести показания</a>
-    <a class="btn" href="{% url 'manage:accrual_create' %}">Создать начисление</a>
+    {% if owner_perms.metering %}<a class="btn btn-primary" href="{% url 'manage:readings' %}">Внести показания</a>{% endif %}
+    {% if owner_perms.finance %}<a class="btn" href="{% url 'manage:accrual_create' %}">Создать начисление</a>{% endif %}
   </div>
 </div>
 

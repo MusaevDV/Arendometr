@@ -18,6 +18,15 @@ class Tenant(models.Model):
         IP = "ip", "ИП"
         LLC = "llc", "ООО"
 
+    owner = models.ForeignKey(
+        "buildings.Landlord",
+        verbose_name="Собственник",
+        on_delete=models.PROTECT,
+        related_name="tenants",
+        null=True,
+        blank=True,
+        help_text="Контур собственника, которому принадлежит карточка арендатора",
+    )
     kind = models.CharField("Тип арендатора", max_length=20, choices=Kind.choices, default=Kind.IP)
     name = models.CharField("Наименование / ФИО", max_length=255)
     short_name = models.CharField(

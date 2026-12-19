@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Доступ запрещён — Арендометр{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <div class="card login-card" style="text-align:center">
+    <h1>Доступ запрещён</h1>
+    <p class="muted">
+      У вашей учётной записи недостаточно прав для этого действия.
+      Обратитесь к владельцу контура.
+    </p>
+    <a class="btn btn-primary" href="{% url 'manage:dashboard' %}">В панель</a>
+  </div>
+</div>
+{% endblock %}

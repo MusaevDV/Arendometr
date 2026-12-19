@@ -11,6 +11,31 @@ from maxbot import services
 from maxbot.models import MaxLinkToken
 
 
+class RoleTests(TestCase):
+    def test_role_follows_membership_and_rejects_inactive(self):
+        from accounts.models import OwnerMembership
+        from buildings.models import Landlord
+
+        owner = Landlord.objects.create(
+            kind=Landlord.Kind.IP, name="ИП Владелец"
+        )
+        staff = User.objects.create_user(
+            "owner_staff", password="x", role=User.Role.LANDLORD
+        )
+        membership = OwnerMembership.objects.create(
+            user=staff, owner=owner, role=OwnerMembership.Role.MANAGER
+        )
+        self.assertEqual(services._role_for(staff), services.ROLE_LANDLORD)
+        staff.is_active = False
+        staff.save(update_fields=["is_active"])
+        self.assertEqual(services._role_for(staff), services.ROLE_GUEST)
+        membership.delete()
+        orphan = User.objects.create_user(
+            "orphan_landlord", password="x", role=User.Role.LANDLORD
+        )
+        self.assertEqual(services._role_for(orphan), services.ROLE_GUEST)
+
+
 class ConsumeLinkTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("t1", password="x", role=User.Role.TENANT)

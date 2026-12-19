@@ -24,13 +24,13 @@ class ContractEquipmentInline(admin.TabularInline):
 
 @admin.register(Tenant)
 class TenantAdmin(admin.ModelAdmin):
-    list_display = ("name", "kind", "inn", "user", "docs_required", "phone")
-    list_filter = ("kind",)
-    search_fields = ("name", "inn", "phone", "user__username")
+    list_display = ("name", "kind", "owner", "inn", "user", "docs_required", "phone")
+    list_filter = ("kind", "owner")
+    search_fields = ("name", "inn", "phone", "user__username", "owner__name")
     readonly_fields = ("docs_required_display",)
     actions = ("create_user_account",)
     fieldsets = (
-        (None, {"fields": ("kind", "name", "short_name", "user", "docs_required_display")}),
+        (None, {"fields": ("owner", "kind", "name", "short_name", "user", "docs_required_display")}),
         ("Реквизиты", {"fields": ("inn", "kpp", "ogrnip", "passport", "address")}),
         ("Контакты", {"fields": ("phone", "email")}),
         ("Банк", {"fields": ("bank_name", "bik", "account")}),

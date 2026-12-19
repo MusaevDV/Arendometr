@@ -12,8 +12,10 @@
     </p>
   </div>
   <div class="quick-actions">
-    <a class="btn" href="{% url 'manage:building_edit' building.pk %}">Изменить</a>
-    <a class="btn btn-primary" href="{% url 'manage:premise_create' %}?building={{ building.pk }}">Добавить помещение</a>
+    {% if owner_perms.properties %}
+      <a class="btn" href="{% url 'manage:building_edit' building.pk %}">Изменить</a>
+      <a class="btn btn-primary" href="{% url 'manage:premise_create' %}?building={{ building.pk }}">Добавить помещение</a>
+    {% endif %}
   </div>
 </div>
 
@@ -59,7 +61,7 @@
   <section class="card">
     <div class="card-head-inline" style="padding:0 0 8px">
       <h2 class="card-title">Договоры</h2>
-      <a class="btn btn-small" href="{% url 'manage:contract_create' %}?next={{ building_url|urlencode }}">Новый договор</a>
+      {% if owner_perms.contracts %}<a class="btn btn-small" href="{% url 'manage:contract_create' %}?next={{ building_url|urlencode }}">Новый договор</a>{% endif %}
     </div>
     {% if contracts %}
       <table class="table">
@@ -87,7 +89,7 @@
 <section class="card table-card" style="margin-top:16px">
   <div class="card-head-inline">
     <h2 class="card-title">Помещения</h2>
-    <a class="btn btn-small" href="{% url 'manage:premise_create' %}?building={{ building.pk }}">Добавить помещение</a>
+    {% if owner_perms.properties %}<a class="btn btn-small" href="{% url 'manage:premise_create' %}?building={{ building.pk }}">Добавить помещение</a>{% endif %}
   </div>
   {% if premises %}
   <table class="table">
@@ -116,7 +118,7 @@
           {% else %}<span class="badge badge-inactive">неактивно</span>{% endif %}
         </td>
         <td class="actions">
-          <a class="btn btn-small" href="{% url 'manage:premise_edit' premise.pk %}">Изменить</a>
+          {% if owner_perms.properties %}<a class="btn btn-small" href="{% url 'manage:premise_edit' premise.pk %}">Изменить</a>{% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -130,7 +132,7 @@
 <section class="card table-card" style="margin-top:16px">
   <div class="card-head-inline">
     <h2 class="card-title">Услуги и тарифы</h2>
-    <a class="btn btn-small" href="{% url 'manage:service_create' %}?building={{ building.pk }}&amp;next={{ building_url|urlencode }}">Добавить услугу</a>
+    {% if owner_perms.metering %}<a class="btn btn-small" href="{% url 'manage:service_create' %}?building={{ building.pk }}&amp;next={{ building_url|urlencode }}">Добавить услугу</a>{% endif %}
   </div>
   {% if services %}
   <table class="table">
@@ -149,9 +151,9 @@
         <td class="num">{{ service.tariff|floatformat:"-4" }} ₽/{{ service.unit }}</td>
         <td>
           {% if service.building_meter %}
-            <a class="link" href="{% url 'manage:building_meter_edit' service.building_meter.pk %}">{{ service.building_meter.serial_number }}</a>
+            {% if owner_perms.metering %}<a class="link" href="{% url 'manage:building_meter_edit' service.building_meter.pk %}">{{ service.building_meter.serial_number }}</a>{% else %}{{ service.building_meter.serial_number }}{% endif %}
           {% elif service.allocation == 'area_share' %}
-            <a class="link" href="{% url 'manage:building_meter_create' %}?service={{ service.pk }}&amp;next={{ building_url|urlencode }}">Добавить</a>
+            {% if owner_perms.metering %}<a class="link" href="{% url 'manage:building_meter_create' %}?service={{ service.pk }}&amp;next={{ building_url|urlencode }}">Добавить</a>{% else %}—{% endif %}
           {% else %}—{% endif %}
         </td>
         <td>
@@ -159,7 +161,7 @@
           {% else %}<span class="badge badge-inactive">неактивна</span>{% endif %}
         </td>
         <td class="actions">
-          <a class="btn btn-small" href="{% url 'manage:service_edit' service.pk %}">Изменить</a>
+          {% if owner_perms.metering %}<a class="btn btn-small" href="{% url 'manage:service_edit' service.pk %}">Изменить</a>{% endif %}
         </td>
       </tr>
       {% endfor %}

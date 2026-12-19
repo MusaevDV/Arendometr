@@ -8,8 +8,12 @@ urlpatterns = [
     path("", views.dashboard, name="dashboard"),
 
     path("landlords/", views.landlords, name="landlords"),
-    path("landlords/new/", views.landlord_create, name="landlord_create"),
     path("landlords/<int:pk>/edit/", views.landlord_edit, name="landlord_edit"),
+
+    path("team/", views.team, name="team"),
+    path("team/new/", views.team_create, name="team_create"),
+    path("team/<int:pk>/edit/", views.team_edit, name="team_edit"),
+    path("team/<int:pk>/delete/", views.team_delete, name="team_delete"),
 
     path("buildings/", views.buildings, name="buildings"),
     path("buildings/new/", views.building_create, name="building_create"),

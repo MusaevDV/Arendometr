@@ -8,7 +8,7 @@
     <p class="muted">Площади помещений и доля каждого в общей площади здания</p>
   </div>
   <div class="quick-actions">
-    <a class="btn btn-primary" href="{% url 'manage:premise_create' %}{% if building_filter %}?building={{ building_filter.pk }}{% endif %}">Новое помещение</a>
+    {% if owner_perms.properties %}<a class="btn btn-primary" href="{% url 'manage:premise_create' %}{% if building_filter %}?building={{ building_filter.pk }}{% endif %}">Новое помещение</a>{% endif %}
   </div>
 </div>
 
@@ -56,7 +56,7 @@
           {% else %}<span class="badge badge-inactive">неактивно</span>{% endif %}
         </td>
         <td class="actions">
-          <a class="btn btn-small" href="{% url 'manage:premise_edit' premise.pk %}">Изменить</a>
+          {% if owner_perms.properties %}<a class="btn btn-small" href="{% url 'manage:premise_edit' premise.pk %}">Изменить</a>{% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -66,7 +66,7 @@
 {% else %}
 <div class="card empty" style="margin-top:16px">
   Помещений пока нет.
-  <div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:premise_create' %}{% if building_filter %}?building={{ building_filter.pk }}{% endif %}">Добавить помещение</a></div>
+  {% if owner_perms.properties %}<div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:premise_create' %}{% if building_filter %}?building={{ building_filter.pk }}{% endif %}">Добавить помещение</a></div>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

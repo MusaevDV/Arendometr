@@ -9,7 +9,7 @@
     <p class="muted">
       Договор № {{ accrual.contract.number }} · {{ accrual.contract.tenant.display_name }} ·
       {{ accrual.contract.premises.building.name }}, пом. {{ accrual.contract.premises.number }}
-      · <a class="link" href="{% url 'admin:billing_accrual_change' accrual.pk %}" target="_blank">в админке ↗</a>
+      {% if user.is_staff %}· <a class="link" href="{% url 'admin:billing_accrual_change' accrual.pk %}" target="_blank">в админке ↗</a>{% endif %}
     </p>
   </div>
   <span class="badge badge-{{ accrual.status }}">{{ accrual.get_status_display }}</span>
@@ -27,6 +27,7 @@
 <section class="card table-card">
   <div class="card-head-inline">
     <h2 class="card-title">Строки начисления</h2>
+    {% if owner_perms.finance %}
     <div class="quick-actions">
       <form method="post" action="{% url 'manage:accrual_recalc' accrual.pk %}">
         {% csrf_token %}
@@ -39,6 +40,7 @@
         </button>
       </form>
     </div>
+    {% endif %}
   </div>
   <table class="table">
     <thead>
@@ -59,6 +61,7 @@
     </tbody>
   </table>
 
+  {% if owner_perms.finance %}
   <form method="post" action="{% url 'manage:accrual_add_line' accrual.pk %}" class="inline-form">
     {% csrf_token %}
     <label class="field">
@@ -77,6 +80,7 @@
     </label>
     <button class="btn" type="submit">Добавить строку</button>
   </form>
+  {% endif %}
 </section>
 
 <div class="grid grid-2">
@@ -113,6 +117,7 @@
       <p class="muted">Оплат пока не было.</p>
     {% endif %}
 
+    {% if owner_perms.finance %}
     <form method="post" action="{% url 'manage:payment_create' accrual.pk %}" class="inline-form">
       {% csrf_token %}
       <label class="field">
@@ -129,6 +134,7 @@
       </label>
       <button class="btn" type="submit">Внести оплату</button>
     </form>
+    {% endif %}
   </section>
 </div>
 {% endblock %}

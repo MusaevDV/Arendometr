@@ -1,0 +1,34 @@
+{% extends "manage/form_page.html" %}
+{% block extra %}
+{{ role_permissions|json_script:"role-permissions" }}
+<script>
+  (function () {
+    const role = document.getElementById('id_role');
+    if (!role) return;
+    const defaults = JSON.parse(document.getElementById('role-permissions').textContent);
+    const permissionInputs = Array.from(document.querySelectorAll('input[name="permissions"]'));
+    const buildingInputs = Array.from(document.querySelectorAll('input[name="buildings"]'));
+    const permissionField = permissionInputs[0] ? permissionInputs[0].closest('.field') : null;
+    const buildingField = buildingInputs[0] ? buildingInputs[0].closest('.field') : null;
+
+    function syncVisibility() {
+      const owner = role.value === 'owner';
+      if (permissionField) permissionField.style.display = owner ? 'none' : '';
+      if (buildingField) buildingField.style.display = owner ? 'none' : '';
+    }
+
+    function applyDefaults() {
+      const selected = new Set(defaults[role.value] || []);
+      permissionInputs.forEach(function (input) {
+        input.checked = selected.has(input.value);
+      });
+    }
+
+    role.addEventListener('change', function () {
+      applyDefaults();
+      syncVisibility();
+    });
+    syncVisibility();
+  })();
+</script>
+{% endblock %}

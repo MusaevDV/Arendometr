@@ -8,7 +8,7 @@
     <p class="muted">Объекты, их площади и загрузка действующими договорами</p>
   </div>
   <div class="quick-actions">
-    <a class="btn btn-primary" href="{% url 'manage:building_create' %}">Новое здание</a>
+    {% if owner_perms.properties %}<a class="btn btn-primary" href="{% url 'manage:building_create' %}">Новое здание</a>{% endif %}
   </div>
 </div>
 
@@ -36,7 +36,7 @@
           <span class="muted small">{{ building.occupancy|floatformat:1 }}%</span>
         </td>
         <td class="actions">
-          <a class="btn btn-small" href="{% url 'manage:building_edit' building.pk %}">Изменить</a>
+          {% if owner_perms.properties %}<a class="btn btn-small" href="{% url 'manage:building_edit' building.pk %}">Изменить</a>{% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -46,7 +46,7 @@
 {% else %}
 <div class="card empty">
   Зданий пока нет.
-  <div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:building_create' %}">Добавить первое</a></div>
+  {% if owner_perms.properties %}<div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:building_create' %}">Добавить первое</a></div>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

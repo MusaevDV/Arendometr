@@ -14,8 +14,8 @@
   </div>
   <div class="quick-actions">
     <span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span>
-    <a class="btn" href="{% url 'manage:contract_edit' contract.pk %}">Изменить</a>
-    <a class="btn btn-primary" href="{% url 'manage:accrual_create' %}?contract={{ contract.pk }}">Начислить</a>
+    {% if owner_perms.contracts %}<a class="btn" href="{% url 'manage:contract_edit' contract.pk %}">Изменить</a>{% endif %}
+    {% if owner_perms.finance %}<a class="btn btn-primary" href="{% url 'manage:accrual_create' %}?contract={{ contract.pk }}">Начислить</a>{% endif %}
   </div>
 </div>
 
@@ -80,7 +80,7 @@
   <section class="card">
     <div class="card-head-inline">
       <h2 class="card-title">Оборудование в договоре</h2>
-      <a class="btn btn-small" href="{% url 'manage:contract_equipment_create' contract.pk %}">Добавить</a>
+      {% if owner_perms.contracts %}<a class="btn btn-small" href="{% url 'manage:contract_equipment_create' contract.pk %}">Добавить</a>{% endif %}
     </div>
     {% if equipment_items %}
     <table class="table">
@@ -94,7 +94,7 @@
         {% for item in equipment_items %}
         <tr>
           <td>
-            <a class="link" href="{% url 'manage:equipment_edit' item.equipment.pk %}">{{ item.equipment.name }}</a>
+            {% if owner_perms.equipment %}<a class="link" href="{% url 'manage:equipment_edit' item.equipment.pk %}">{{ item.equipment.name }}</a>{% else %}{{ item.equipment.name }}{% endif %}
             {% if item.equipment.inventory_number %}<div class="muted small">инв. {{ item.equipment.inventory_number }}</div>{% endif %}
           </td>
           <td class="num">{{ item.quantity }}</td>
@@ -109,11 +109,13 @@
             {% else %}<span class="badge badge-inactive">не в аренде</span>{% endif %}
           </td>
           <td class="actions">
-            <a class="btn btn-small" href="{% url 'manage:contract_equipment_edit' contract.pk item.pk %}">Изменить</a>
-            <form method="post" action="{% url 'manage:contract_equipment_delete' contract.pk item.pk %}" class="action-form" onsubmit="return confirm('Удалить позицию оборудования из договора?');">
-              {% csrf_token %}
-              <button class="btn btn-small btn-danger" type="submit">Удалить</button>
-            </form>
+            {% if owner_perms.contracts %}
+              <a class="btn btn-small" href="{% url 'manage:contract_equipment_edit' contract.pk item.pk %}">Изменить</a>
+              <form method="post" action="{% url 'manage:contract_equipment_delete' contract.pk item.pk %}" class="action-form" onsubmit="return confirm('Удалить позицию оборудования из договора?');">
+                {% csrf_token %}
+                <button class="btn btn-small btn-danger" type="submit">Удалить</button>
+              </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}
@@ -132,10 +134,12 @@
 <section class="card table-card" style="margin-top:16px">
   <div class="card-head-inline">
     <h2 class="card-title">Начисления</h2>
+    {% if owner_perms.finance %}
     <div class="quick-actions">
       <a class="btn btn-small" href="{% url 'manage:payment_new' %}?contract={{ contract.pk }}">Внести оплату</a>
       <a class="btn btn-small btn-primary" href="{% url 'manage:accrual_create' %}?contract={{ contract.pk }}">Новое начисление</a>
     </div>
+    {% endif %}
   </div>
   {% if accruals %}
   <table class="table">

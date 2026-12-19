@@ -8,7 +8,7 @@
     <p class="muted">Аренда, оборудование и коммунальные по каждому договору</p>
   </div>
   <div class="quick-actions">
-    <a class="btn btn-primary" href="{% url 'manage:accrual_create' %}">Создать начисление</a>
+    {% if owner_perms.finance %}<a class="btn btn-primary" href="{% url 'manage:accrual_create' %}">Создать начисление</a>{% endif %}
   </div>
 </div>
 
@@ -21,6 +21,7 @@
   <a class="btn btn-ghost" style="color:var(--muted);border-color:var(--line)" href="{% url 'manage:accruals' %}">Все месяцы</a>
 </form>
 
+{% if owner_perms.finance %}
 <section class="card action-card" style="margin-top:16px">
   <h2 class="card-title">Сформировать начисления за месяц</h2>
   <form method="post" action="{% url 'manage:accrual_generate' %}" class="inline-form">
@@ -38,6 +39,7 @@
     Уже выставленные начисления без пересчёта пропускаются.
   </p>
 </section>
+{% endif %}
 
 {% if accruals %}
 <div class="card table-card" style="margin-top:18px">
@@ -79,7 +81,7 @@
 {% else %}
 <div class="card empty" style="margin-top:18px">
   {% if period %}За {{ period|date:"F Y" }} начислений нет.{% else %}Начислений пока нет.{% endif %}
-  <div style="margin-top:12px"><a class="btn btn-primary" href="{% url 'manage:accrual_create' %}">Создать первое</a></div>
+  {% if owner_perms.finance %}<div style="margin-top:12px"><a class="btn btn-primary" href="{% url 'manage:accrual_create' %}">Создать первое</a></div>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

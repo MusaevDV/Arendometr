@@ -6,13 +6,13 @@ from .models import ContractEquipment, Equipment
 @admin.register(Equipment)
 class EquipmentAdmin(admin.ModelAdmin):
     list_display = (
-        "name", "category", "inventory_number", "serial_number",
+        "name", "owner", "category", "inventory_number", "serial_number",
         "monthly_rate", "rented_to",
     )
-    list_filter = ("category",)
-    search_fields = ("name", "inventory_number", "serial_number")
+    list_filter = ("category", "owner")
+    search_fields = ("name", "inventory_number", "serial_number", "owner__name")
     fieldsets = (
-        (None, {"fields": ("name", "category", "inventory_number", "serial_number")}),
+        (None, {"fields": ("owner", "name", "category", "inventory_number", "serial_number")}),
         ("Стоимость и аренда", {"fields": ("purchase_price", "monthly_rate")}),
         ("Примечание", {"fields": ("note",)}),
     )

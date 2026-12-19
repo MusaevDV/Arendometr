@@ -11,7 +11,7 @@
       {% csrf_token %}
       <button class="btn" type="submit">Ссылка для меня</button>
     </form>
-    <a class="btn btn-primary" href="{% url 'manage:tenant_create' %}">Новый арендатор</a>
+    {% if owner_perms.tenants %}<a class="btn btn-primary" href="{% url 'manage:tenant_create' %}">Новый арендатор</a>{% endif %}
   </div>
 </div>
 
@@ -27,7 +27,7 @@
           <a class="link" href="{% url 'manage:tenant_detail' row.tenant.pk %}">{{ row.tenant.display_name }}</a>
           <div class="muted small">{{ row.tenant.get_kind_display }}{% if row.tenant.inn %} · ИНН {{ row.tenant.inn }}{% endif %}</div>
         </td>
-        <td class="num">{{ row.tenant.contracts.all|length }}</td>
+        <td class="num">{{ row.contracts_count }}</td>
         <td>
           {% if row.tenant.user %}
             {{ row.tenant.user.username }}
@@ -42,11 +42,13 @@
         </td>
         <td class="actions">
           <a class="btn btn-small" href="{% url 'manage:tenant_detail' row.tenant.pk %}">Открыть</a>
-          <a class="btn btn-small" href="{% url 'manage:tenant_edit' row.tenant.pk %}">Изменить</a>
-          <form method="post" action="{% url 'manage:tenant_max_link' row.tenant.pk %}" class="action-form">
-            {% csrf_token %}
-            <button class="btn btn-small" type="submit">Ссылка в MAX</button>
-          </form>
+          {% if owner_perms.tenants %}
+            <a class="btn btn-small" href="{% url 'manage:tenant_edit' row.tenant.pk %}">Изменить</a>
+            <form method="post" action="{% url 'manage:tenant_max_link' row.tenant.pk %}" class="action-form">
+              {% csrf_token %}
+              <button class="btn btn-small" type="submit">Ссылка в MAX</button>
+            </form>
+          {% endif %}
         </td>
       </tr>
       {% empty %}

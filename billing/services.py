@@ -221,20 +221,27 @@ def build_rent_accrual(contract: Contract, period: date, *, force: bool = False)
     return accrual
 
 
-def active_contracts_for(period: date):
+def active_contracts_for(period: date, *, building_ids=None):
     period = month_start(period)
-    return Contract.objects.filter(
+    contracts = Contract.objects.filter(
         status=Contract.Status.ACTIVE,
         starts_on__lt=month_end(period),
     ).filter(Q(ends_on__isnull=True) | Q(ends_on__gte=period))
+    if building_ids is not None:
+        contracts = contracts.filter(premises__building_id__in=building_ids)
+    return contracts
 
 
-def build_month(period: date, *, force: bool = False) -> tuple[list[Accrual], list[str]]:
+def build_month(
+    period: date, *, force: bool = False, building_ids=None
+) -> tuple[list[Accrual], list[str]]:
     """Начислить за месяц по всем действующим договорам."""
     period = month_start(period)
     accruals: list[Accrual] = []
     errors: list[str] = []
-    for contract in active_contracts_for(period).select_related("tenant", "premises"):
+    for contract in active_contracts_for(period, building_ids=building_ids).select_related(
+        "tenant", "premises"
+    ):
         try:
             accruals.append(build_accrual(contract, period, force=force))
         except ValueError as exc:

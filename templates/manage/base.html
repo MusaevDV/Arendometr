@@ -11,7 +11,7 @@
 <div class="manage-shell">
   <aside class="sidebar">
     <a class="brand" href="{% url 'manage:dashboard' %}">Аренд<span>о</span>метр</a>
-    <div class="sidebar-sub">Панель арендодателя</div>
+    <div class="sidebar-sub">Панель собственника</div>
 
     <nav class="sidebar-nav">
       <a href="{% url 'manage:dashboard' %}" class="{% if section == 'dashboard' %}active{% endif %}">Дашборд</a>
@@ -31,11 +31,12 @@
       <a href="{% url 'manage:payments' %}" class="{% if section == 'payments' %}active{% endif %}">Оплаты</a>
       <a href="{% url 'manage:documents' %}" class="{% if section == 'documents' %}active{% endif %}">Документы</a>
       <div class="nav-group">Настройки</div>
-      <a href="{% url 'manage:landlords' %}" class="{% if section == 'landlords' %}active{% endif %}">Реквизиты</a>
+      {% if owner_perms.organization %}<a href="{% url 'manage:landlords' %}" class="{% if section == 'landlords' %}active{% endif %}">Реквизиты</a>{% endif %}
+      {% if is_owner %}<a href="{% url 'manage:team' %}" class="{% if section == 'team' %}active{% endif %}">Команда</a>{% endif %}
     </nav>
 
     <div class="sidebar-links">
-      <a href="{% url 'admin:index' %}" target="_blank">Админка ↗</a>
+      {% if user.is_staff %}<a href="{% url 'admin:index' %}" target="_blank">Админка ↗</a>{% endif %}
       <a href="{% url 'portal:dashboard' %}" target="_blank">Кабинет арендатора ↗</a>
     </div>
 

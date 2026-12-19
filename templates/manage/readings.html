@@ -29,6 +29,10 @@
   {% endfor %}
 </div>
 
+{% if not owner_perms.metering %}
+  <div class="alert alert-info">Только просмотр: у вас нет права вносить показания.</div>
+{% endif %}
+
 <form method="post">
   {% csrf_token %}
   <input type="hidden" name="period" value="{{ period|date:'Y-m' }}">
@@ -54,7 +58,7 @@
           <td class="value-cell">
             <input type="text" inputmode="decimal" name="meter_{{ row.meter.pk }}"
                    value="{% if row.state.current %}{{ row.state.current.value|floatformat:'-3' }}{% endif %}"
-                   placeholder="—">
+                   placeholder="—"{% if not owner_perms.metering %} disabled{% endif %}>
             <span class="unit">{{ row.meter.service.unit }}</span>
           </td>
         </tr>
@@ -84,7 +88,7 @@
           <td class="value-cell">
             <input type="text" inputmode="decimal" name="bmeter_{{ row.meter.pk }}"
                    value="{% if row.state.current %}{{ row.state.current.value|floatformat:'-3' }}{% endif %}"
-                   placeholder="—">
+                   placeholder="—"{% if not owner_perms.metering %} disabled{% endif %}>
             <span class="unit">{{ row.meter.service.unit }}</span>
           </td>
         </tr>
@@ -97,10 +101,12 @@
   {% if not individual_rows and not building_rows %}
   <div class="card empty">Счётчиков нет. Заведите их в <a class="link" href="{% url 'manage:meters' %}">разделе «Счётчики»</a>.</div>
   {% else %}
+  {% if owner_perms.metering %}
   <div class="form-actions">
     <button class="btn btn-primary" type="submit">Сохранить показания</button>
     <span class="muted small">Расход = новое показание − предыдущее. Меньше предыдущего ввести нельзя.</span>
   </div>
+  {% endif %}
   {% endif %}
 </form>
 {% endblock %}

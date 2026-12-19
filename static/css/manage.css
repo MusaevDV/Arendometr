@@ -207,6 +207,19 @@
 }
 .field > label { font-size: 13px; font-weight: 600; color: #3b4757; }
 .field input[type="checkbox"] { width: auto; padding: 0; }
+#id_permissions, #id_buildings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+#id_permissions label, #id_buildings label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink);
+}
 .check-label {
   display: flex;
   align-items: center;

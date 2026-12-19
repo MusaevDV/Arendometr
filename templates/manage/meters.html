@@ -8,8 +8,10 @@
     <p class="muted">Индивидуальные счётчики помещений и общедомовые счётчики услуг</p>
   </div>
   <div class="quick-actions">
-    <a class="btn" href="{% url 'manage:building_meter_create' %}">Новый общедомовой</a>
-    <a class="btn btn-primary" href="{% url 'manage:meter_create' %}">Новый счётчик</a>
+    {% if owner_perms.metering %}
+      <a class="btn" href="{% url 'manage:building_meter_create' %}">Новый общедомовой</a>
+      <a class="btn btn-primary" href="{% url 'manage:meter_create' %}">Новый счётчик</a>
+    {% endif %}
   </div>
 </div>
 
@@ -41,7 +43,7 @@
           {% else %}<span class="badge badge-inactive">неактивен</span>{% endif %}
         </td>
         <td class="actions">
-          <a class="btn btn-small" href="{% url 'manage:meter_edit' meter.pk %}">Изменить</a>
+          {% if owner_perms.metering %}<a class="btn btn-small" href="{% url 'manage:meter_edit' meter.pk %}">Изменить</a>{% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -55,7 +57,7 @@
 <section class="card table-card" style="margin-top:16px">
   <div class="card-head-inline">
     <h2 class="card-title">Общедомовые счётчики</h2>
-    <a class="btn btn-small" href="{% url 'manage:building_meter_create' %}">Добавить</a>
+    {% if owner_perms.metering %}<a class="btn btn-small" href="{% url 'manage:building_meter_create' %}">Добавить</a>{% endif %}
   </div>
   {% if building_meters %}
   <table class="table">
@@ -83,7 +85,7 @@
           {% else %}<span class="badge badge-inactive">неактивен</span>{% endif %}
         </td>
         <td class="actions">
-          <a class="btn btn-small" href="{% url 'manage:building_meter_edit' meter.pk %}">Изменить</a>
+          {% if owner_perms.metering %}<a class="btn btn-small" href="{% url 'manage:building_meter_edit' meter.pk %}">Изменить</a>{% endif %}
         </td>
       </tr>
       {% endfor %}

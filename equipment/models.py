@@ -16,6 +16,15 @@ class Equipment(models.Model):
     """
 
     name = models.CharField("Название", max_length=150)
+    owner = models.ForeignKey(
+        "buildings.Landlord",
+        verbose_name="Собственник",
+        on_delete=models.PROTECT,
+        related_name="equipment",
+        null=True,
+        blank=True,
+        help_text="Контур собственника, которому принадлежит оборудование",
+    )
     category = models.CharField("Категория", max_length=80, blank=True)
     inventory_number = models.CharField("Инвентарный номер", max_length=64, blank=True)
     serial_number = models.CharField("Серийный номер", max_length=64, blank=True)

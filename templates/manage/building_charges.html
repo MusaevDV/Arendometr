@@ -23,6 +23,9 @@
   счётчику нет показаний за выбранный месяц. Если показания есть, распределяется расчёт
   по счётчику, а ручная сумма не применяется.
 </div>
+{% if not owner_perms.metering %}
+  <div class="alert alert-info">Только просмотр: у вас нет права вносить суммы по зданию.</div>
+{% endif %}
 
 {% if rows %}
 <form method="post" style="margin-top:16px">
@@ -60,27 +63,29 @@
             <input type="text" inputmode="decimal" class="charge-input"
                    name="charge_{{ row.service.pk }}"
                    value="{% if row.charge %}{{ row.charge.amount|unlocalize }}{% endif %}"
-                   placeholder="—">
+                   placeholder="—"{% if not owner_perms.metering %} disabled{% endif %}>
           </td>
           <td>
             <input type="text" class="charge-comment" name="comment_{{ row.service.pk }}"
                    value="{% if row.charge %}{{ row.charge.comment }}{% endif %}"
-                   placeholder="Например, счёт теплосети">
+                   placeholder="Например, счёт теплосети"{% if not owner_perms.metering %} disabled{% endif %}>
           </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </section>
+  {% if owner_perms.metering %}
   <div class="form-actions">
     <button class="btn btn-primary" type="submit">Сохранить суммы</button>
     <span class="muted small">Пустые поля не меняют ранее сохранённые суммы.</span>
   </div>
+  {% endif %}
 </form>
 {% else %}
 <div class="card empty" style="margin-top:16px">
   Нет активных услуг с распределением «по доле площади».
-  <div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:service_create' %}">Добавить услугу</a></div>
+  {% if owner_perms.metering %}<div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:service_create' %}">Добавить услугу</a></div>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

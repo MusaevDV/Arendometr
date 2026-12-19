@@ -11,6 +11,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from accounts.models import OwnerMembership
 from billing.models import Payment
 from billing.services import build_month, month_start
 from buildings.models import Building, Landlord, Premises
@@ -124,6 +125,7 @@ class Command(BaseCommand):
             tenant, _ = Tenant.objects.get_or_create(
                 name=name,
                 defaults={
+                    "owner": landlord,
                     "kind": kind,
                     "short_name": short,
                     "inn": inn,
@@ -221,6 +223,10 @@ class Command(BaseCommand):
         if created:
             admin_user.set_password(DEMO_PASSWORD)
             admin_user.save()
+        OwnerMembership.objects.get_or_create(
+            user=admin_user,
+            defaults={"owner": landlord, "role": OwnerMembership.Role.OWNER},
+        )
 
         self.stdout.write(self.style.SUCCESS("Демо-данные готовы."))
         self.stdout.write(f"Здание: {building.name}, помещений: {len(premises)}")
