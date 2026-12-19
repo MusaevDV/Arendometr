@@ -7,6 +7,10 @@
     <h1>Показания счётчиков</h1>
     <p class="muted">Электричество по помещениям и газ по общедомовому счётчику — одной таблицей</p>
   </div>
+  <div class="quick-actions">
+    <a class="btn" href="{% url 'manage:meters' %}">Счётчики</a>
+    <a class="btn" href="{% url 'manage:building_charges' %}?period={{ period|date:'Y-m' }}">Начисления по зданию</a>
+  </div>
 </div>
 
 <form method="get" class="month-form">
@@ -20,9 +24,9 @@
 
 <div class="tabs">
   <a href="?period={{ period|date:'Y-m' }}&kind=all" class="{% if kind == 'all' %}active{% endif %}">Все</a>
-  <a href="?period={{ period|date:'Y-m' }}&kind=electricity" class="{% if kind == 'electricity' %}active{% endif %}">Электричество</a>
-  <a href="?period={{ period|date:'Y-m' }}&kind=gas" class="{% if kind == 'gas' %}active{% endif %}">Газ</a>
-  <a href="?period={{ period|date:'Y-m' }}&kind=heating" class="{% if kind == 'heating' %}active{% endif %}">Отопление</a>
+  {% for value, label in kinds %}
+    <a href="?period={{ period|date:'Y-m' }}&kind={{ value }}" class="{% if kind == value %}active{% endif %}">{{ label }}</a>
+  {% endfor %}
 </div>
 
 <form method="post">
@@ -91,7 +95,7 @@
   {% endif %}
 
   {% if not individual_rows and not building_rows %}
-  <div class="card empty">Счётчиков нет. Заведите их в админке: «Счётчики» или «Общедомовые счётчики».</div>
+  <div class="card empty">Счётчиков нет. Заведите их в <a class="link" href="{% url 'manage:meters' %}">разделе «Счётчики»</a>.</div>
   {% else %}
   <div class="form-actions">
     <button class="btn btn-primary" type="submit">Сохранить показания</button>

@@ -1,0 +1,116 @@
+{% extends "manage/form_page.html" %}
+{% block form_fields %}
+<fieldset class="form-section">
+  <legend>Основное</legend>
+  <div class="form-grid">
+    {% include "manage/_field.html" with field=form.number %}
+    {% include "manage/_field.html" with field=form.tenant %}
+    {% include "manage/_field.html" with field=form.premises %}
+    {% include "manage/_field.html" with field=form.status %}
+  </div>
+</fieldset>
+
+<fieldset class="form-section">
+  <legend>Сроки</legend>
+  <div class="form-grid">
+    {% include "manage/_field.html" with field=form.signed_on %}
+    {% include "manage/_field.html" with field=form.starts_on %}
+    {% include "manage/_field.html" with field=form.ends_on %}
+  </div>
+</fieldset>
+
+<fieldset class="form-section">
+  <legend>Площадь и арендная плата</legend>
+  <div class="form-grid">
+    {% include "manage/_field.html" with field=form.area %}
+    {% include "manage/_field.html" with field=form.rent_basis %}
+    {% include "manage/_field.html" with field=form.rent_rate %}
+    {% include "manage/_field.html" with field=form.building_total_rent %}
+    {% include "manage/_field.html" with field=form.fixed_rent_amount %}
+  </div>
+  <div class="calc-preview" id="contract-preview"></div>
+  <p class="field-help">
+    Доля считается от общей площади здания. Допустим только один режим: ставка за м²,
+    общая аренда здания с долей или фиксированная сумма; ненужные поля можно оставить 0.
+  </p>
+</fieldset>
+
+<fieldset class="form-section">
+  <legend>Начисления и оплата</legend>
+  <div class="form-grid">
+    {% include "manage/_field.html" with field=form.accrual_day %}
+    {% include "manage/_field.html" with field=form.payment_day %}
+    {% include "manage/_field.html" with field=form.deposit %}
+  </div>
+</fieldset>
+
+<fieldset class="form-section">
+  <legend>Документы и примечание</legend>
+  <div class="form-grid">
+    {% include "manage/_field.html" with field=form.file %}
+    {% include "manage/_field.html" with field=form.comment %}
+  </div>
+  <p class="field-help">
+    Закрывающие документы формируются только для арендаторов ИП и ООО.
+  </p>
+</fieldset>
+{% endblock %}
+
+{% block extra %}
+{{ premises_meta|json_script:"premises-meta" }}
+<script>
+  (function () {
+    const meta = JSON.parse(document.getElementById('premises-meta').textContent);
+    const premise = document.getElementById('id_premises');
+    const area = document.getElementById('id_area');
+    const basis = document.getElementById('id_rent_basis');
+    const rate = document.getElementById('id_rent_rate');
+    const totalRent = document.getElementById('id_building_total_rent');
+    const fixed = document.getElementById('id_fixed_rent_amount');
+    const preview = document.getElementById('contract-preview');
+    if (!premise || !area || !basis || !preview) return;
+
+    function number(el) {
+      if (!el) return 0;
+      const value = String(el.value).replace(/\s/g, '').replace(',', '.');
+      const parsed = parseFloat(value);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+
+    function formatMoney(value) {
+      return value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function recalc() {
+      const selected = meta[premise.value] || { area: 0, building_area: 0, title: '' };
+      const areaValue = number(area);
+      const share = selected.building_area > 0 ? (areaValue / selected.building_area) * 100 : 0;
+      let rent = 0;
+      if (basis.value === 'fixed') {
+        rent = number(fixed);
+      } else if (basis.value === 'share_of_total') {
+        rent = number(totalRent) * share / 100;
+      } else {
+        rent = areaValue * number(rate);
+      }
+      const objectName = selected.title ? ' · ' + selected.title : '';
+      preview.textContent = 'Доля площади: ' + share.toFixed(2) + '%' +
+        ' · аренда: ' + formatMoney(rent) + ' ₽/мес' + objectName;
+    }
+
+    premise.addEventListener('change', function () {
+      const selected = meta[premise.value];
+      if (selected && area && !area.value) {
+        area.value = selected.area;
+      }
+      recalc();
+    });
+    [area, basis, rate, totalRent, fixed].forEach(function (el) {
+      if (!el) return;
+      el.addEventListener('input', recalc);
+      el.addEventListener('change', recalc);
+    });
+    recalc();
+  })();
+</script>
+{% endblock %}

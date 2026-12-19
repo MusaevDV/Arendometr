@@ -1,0 +1,172 @@
+{% extends "manage/base.html" %}
+{% load money l10n %}
+{% block title %}{{ building.name }} — Арендометр{% endblock %}
+{% block content %}
+{% url 'manage:building_detail' building.pk as building_url %}
+<div class="page-head">
+  <div>
+    <a class="link muted back-link" href="{% url 'manage:buildings' %}">← Все здания</a>
+    <h1>{{ building.name }}</h1>
+    <p class="muted">
+      {{ building.address }}{% if building.landlord %} · Арендодатель: {{ building.landlord }}{% endif %}
+    </p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn" href="{% url 'manage:building_edit' building.pk %}">Изменить</a>
+    <a class="btn btn-primary" href="{% url 'manage:premise_create' %}?building={{ building.pk }}">Добавить помещение</a>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat-label">Площадь здания</span>
+    <span class="stat-value">{{ building.total_area|money }} м²</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Площадь помещений</span>
+    <span class="stat-value">{{ premises_area|money }} м²</span>
+    <span class="muted small">{{ premises|length }} помещений</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Занято договорами</span>
+    <span class="stat-value">{{ occupied_area|money }} м²</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Свободно</span>
+    <span class="stat-value">{{ free_area|money }} м²</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Загрузка</span>
+    <span class="stat-value">{{ occupancy|floatformat:1 }}%</span>
+    <div class="progress"><span style="width: {{ occupancy|unlocalize }}%;"></span></div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <h2 class="card-title">Параметры здания</h2>
+    <dl class="facts facts-vertical">
+      <div><dt>Арендодатель</dt><dd>{{ building.landlord|default:"—" }}</dd></div>
+      <div><dt>Этажей</dt><dd>{{ building.floors|default:"—" }}</dd></div>
+      <div><dt>Год постройки</dt><dd>{{ building.built_year|default:"—" }}</dd></div>
+      <div>
+        <dt>План здания</dt>
+        <dd>{% if building.plan %}<a class="link" href="{{ building.plan.url }}" target="_blank" rel="noopener">Открыть план</a>{% else %}—{% endif %}</dd>
+      </div>
+    </dl>
+    {% if building.comment %}<p class="subtle-note">{{ building.comment }}</p>{% endif %}
+  </section>
+  <section class="card">
+    <div class="card-head-inline" style="padding:0 0 8px">
+      <h2 class="card-title">Договоры</h2>
+      <a class="btn btn-small" href="{% url 'manage:contract_create' %}?next={{ building_url|urlencode }}">Новый договор</a>
+    </div>
+    {% if contracts %}
+      <table class="table">
+        <thead>
+          <tr><th>Договор</th><th>Арендатор</th><th>Помещение</th><th class="num">Аренда</th><th>Статус</th></tr>
+        </thead>
+        <tbody>
+          {% for contract in contracts %}
+          <tr>
+            <td><a class="link" href="{% url 'manage:contract_detail' contract.pk %}">№ {{ contract.number }}</a></td>
+            <td>{{ contract.tenant.display_name }}</td>
+            <td>{{ contract.premises.number }}</td>
+            <td class="num">{{ contract.monthly_rent|money }} ₽</td>
+            <td><span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">Договоров по этому зданию пока нет.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Помещения</h2>
+    <a class="btn btn-small" href="{% url 'manage:premise_create' %}?building={{ building.pk }}">Добавить помещение</a>
+  </div>
+  {% if premises %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Номер</th><th class="num">Этаж</th><th class="num">Площадь</th><th class="num">Доля</th>
+        <th class="num">Счётчиков</th><th>Действующие договоры</th><th>Статус</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for premise in premises %}
+      <tr>
+        <td><strong>{{ premise.number }}</strong></td>
+        <td class="num">{{ premise.floor|default:"—" }}</td>
+        <td class="num">{{ premise.area|money }} м²</td>
+        <td class="num">{{ premise.area_share_percent }}%</td>
+        <td class="num">{{ premise.meters_count }}</td>
+        <td>
+          {% for contract in premise.active_contracts %}
+            <a class="link" href="{% url 'manage:contract_detail' contract.pk %}">№ {{ contract.number }}</a>
+            — {{ contract.tenant.display_name }}{% if not forloop.last %}, {% endif %}
+          {% empty %}—{% endfor %}
+        </td>
+        <td>
+          {% if premise.is_active %}<span class="badge badge-active">активно</span>
+          {% else %}<span class="badge badge-inactive">неактивно</span>{% endif %}
+        </td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:premise_edit' premise.pk %}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty">В здании ещё нет помещений.</p>
+  {% endif %}
+</section>
+
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Услуги и тарифы</h2>
+    <a class="btn btn-small" href="{% url 'manage:service_create' %}?building={{ building.pk }}&amp;next={{ building_url|urlencode }}">Добавить услугу</a>
+  </div>
+  {% if services %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Услуга</th><th>Вид</th><th>Распределение</th><th class="num">Тариф</th>
+        <th>Общедомовой счётчик</th><th>Статус</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for service in services %}
+      <tr>
+        <td><strong>{{ service.name }}</strong></td>
+        <td>{{ service.get_kind_display }}</td>
+        <td>{{ service.get_allocation_display }}</td>
+        <td class="num">{{ service.tariff|floatformat:"-4" }} ₽/{{ service.unit }}</td>
+        <td>
+          {% if service.building_meter %}
+            <a class="link" href="{% url 'manage:building_meter_edit' service.building_meter.pk %}">{{ service.building_meter.serial_number }}</a>
+          {% elif service.allocation == 'area_share' %}
+            <a class="link" href="{% url 'manage:building_meter_create' %}?service={{ service.pk }}&amp;next={{ building_url|urlencode }}">Добавить</a>
+          {% else %}—{% endif %}
+        </td>
+        <td>
+          {% if service.is_active %}<span class="badge badge-active">активна</span>
+          {% else %}<span class="badge badge-inactive">неактивна</span>{% endif %}
+        </td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:service_edit' service.pk %}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty">Услуг пока нет. Добавьте электричество, газ или отопление.</p>
+  {% endif %}
+</section>
+{% endblock %}

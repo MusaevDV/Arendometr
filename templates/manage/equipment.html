@@ -1,0 +1,59 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Оборудование — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Оборудование</h1>
+    <p class="muted">Инвентарь, который можно передавать вместе с помещением</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn btn-primary" href="{% url 'manage:equipment_create' %}">Новое оборудование</a>
+  </div>
+</div>
+
+{% if rows %}
+<section class="card table-card">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Оборудование</th><th>Категория</th><th class="num">Ставка, ₽/мес</th>
+        <th class="num">Стоимость</th><th>Сейчас в аренде</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>
+          <strong>{{ row.equipment.name }}</strong>
+          <div class="muted small">
+            {% if row.equipment.inventory_number %}инв. {{ row.equipment.inventory_number }}{% endif %}
+            {% if row.equipment.serial_number %} · серийный {{ row.equipment.serial_number }}{% endif %}
+          </div>
+        </td>
+        <td>{{ row.equipment.category|default:"—" }}</td>
+        <td class="num">{{ row.equipment.monthly_rate|money }} ₽</td>
+        <td class="num">{{ row.equipment.purchase_price|money }} ₽</td>
+        <td>
+          {% if row.lease %}
+            <a class="link" href="{% url 'manage:contract_detail' row.lease.contract.pk %}">№ {{ row.lease.contract.number }}</a>
+            — {{ row.lease.contract.tenant.display_name }}
+          {% else %}
+            <span class="badge badge-active">свободно</span>
+          {% endif %}
+        </td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:equipment_edit' row.equipment.pk %}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<div class="card empty">
+  Оборудования пока нет.
+  <div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:equipment_create' %}">Добавить оборудование</a></div>
+</div>
+{% endif %}
+{% endblock %}

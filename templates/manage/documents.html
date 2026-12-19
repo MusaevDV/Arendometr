@@ -1,0 +1,60 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Документы — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Закрывающие документы</h1>
+    <p class="muted">УПД и счета на оплату для арендаторов ИП и ООО</p>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat-label">Документов</span>
+    <span class="stat-value">{{ documents|length }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Сумма по документам</span>
+    <span class="stat-value">{{ total|money }} ₽</span>
+  </div>
+</div>
+
+{% if documents %}
+<section class="card table-card">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Тип</th><th>Номер</th><th>Дата</th><th>Договор / арендатор</th>
+        <th>Период</th><th class="num">Сумма</th><th class="num">НДС</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for document in documents %}
+      <tr>
+        <td>{{ document.get_kind_display }}</td>
+        <td>{{ document.number }}</td>
+        <td>{{ document.doc_date|date:"d.m.Y" }}</td>
+        <td>
+          <a class="link" href="{% url 'manage:accrual_detail' document.accrual.pk %}">№ {{ document.accrual.contract.number }}</a>
+          — {{ document.accrual.contract.tenant.display_name }}
+        </td>
+        <td>{{ document.accrual.period|date:"m.Y" }}</td>
+        <td class="num">{{ document.total_amount|money }} ₽</td>
+        <td class="num">{{ document.vat_amount|money }} ₽</td>
+        <td class="actions">
+          {% if document.file %}
+            <a class="btn btn-small" href="{% url 'manage:document_view' document.pk %}" target="_blank" rel="noopener">Открыть</a>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<div class="card empty">
+  Документов пока нет. Они формируются при выставлении начисления арендатору ИП или ООО.
+</div>
+{% endif %}
+{% endblock %}

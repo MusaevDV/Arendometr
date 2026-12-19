@@ -1,0 +1,33 @@
+{% extends "manage/base.html" %}
+{% block title %}{{ title }} — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    {% if back_url %}<a class="link muted back-link" href="{{ back_url }}">← Назад</a>{% endif %}
+    <h1>{{ title }}</h1>
+    {% if subtitle %}<p class="muted">{{ subtitle }}</p>{% endif %}
+  </div>
+</div>
+{% if notice %}<div class="alert alert-warning">{{ notice|safe }}</div>{% endif %}
+<form method="post" enctype="multipart/form-data" class="card form form-card">
+  {% csrf_token %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  {% if form.non_field_errors %}
+    <div class="alert alert-error">
+      {% for error in form.non_field_errors %}{{ error }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
+    </div>
+  {% endif %}
+  {% block form_fields %}
+    <div class="form-grid">
+      {% for field in form %}
+        {% include "manage/_field.html" %}
+      {% endfor %}
+    </div>
+  {% endblock %}
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">{{ submit_label|default:"Сохранить" }}</button>
+    <a class="btn" href="{{ cancel_url|default:back_url }}">Отмена</a>
+  </div>
+</form>
+{% block extra %}{% endblock %}
+{% endblock %}

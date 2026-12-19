@@ -21,6 +21,24 @@
   <a class="btn btn-ghost" style="color:var(--muted);border-color:var(--line)" href="{% url 'manage:accruals' %}">Все месяцы</a>
 </form>
 
+<section class="card action-card" style="margin-top:16px">
+  <h2 class="card-title">Сформировать начисления за месяц</h2>
+  <form method="post" action="{% url 'manage:accrual_generate' %}" class="inline-form">
+    {% csrf_token %}
+    <label class="field">
+      <span>Месяц</span>
+      <input type="month" name="period" value="{{ default_period|date:'Y-m' }}" required>
+    </label>
+    <label class="radio"><input type="checkbox" name="issue" value="1"> сразу выставить и сформировать документы</label>
+    <label class="radio"><input type="checkbox" name="force" value="1"> пересчитать уже выставленные</label>
+    <button class="btn btn-primary" type="submit">Сформировать</button>
+  </form>
+  <p class="field-help">
+    По всем действующим договорам: аренда, оборудование и коммунальные по показаниям.
+    Уже выставленные начисления без пересчёта пропускаются.
+  </p>
+</section>
+
 {% if accruals %}
 <div class="card table-card" style="margin-top:18px">
   <table class="table">

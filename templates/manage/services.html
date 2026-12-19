@@ -1,0 +1,72 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Услуги и тарифы — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Услуги и тарифы</h1>
+    <p class="muted">Как коммунальные услуги распределяются между арендаторами</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn btn-primary" href="{% url 'manage:service_create' %}{% if building_filter %}?building={{ building_filter.pk }}{% endif %}">Новая услуга</a>
+  </div>
+</div>
+
+<form method="get" class="filter-form">
+  <label class="field">
+    <span>Здание</span>
+    <select name="building">
+      <option value="">Все здания</option>
+      {% for building in buildings %}
+        <option value="{{ building.pk }}" {% if building_filter and building.pk == building_filter.pk %}selected{% endif %}>{{ building.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button class="btn" type="submit">Показать</button>
+  {% if building_filter %}<a class="btn" href="{% url 'manage:services' %}">Сбросить</a>{% endif %}
+</form>
+
+{% if services %}
+<section class="card table-card" style="margin-top:16px">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Здание</th><th>Услуга</th><th>Вид</th><th>Распределение</th>
+        <th class="num">Тариф</th><th>Общедомовой счётчик</th><th>Статус</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for service in services %}
+      <tr>
+        <td><a class="link" href="{% url 'manage:building_detail' service.building.pk %}">{{ service.building.name }}</a></td>
+        <td><strong>{{ service.name }}</strong></td>
+        <td>{{ service.get_kind_display }}</td>
+        <td>{{ service.get_allocation_display }}</td>
+        <td class="num">{{ service.tariff|floatformat:"-4" }} ₽/{{ service.unit }}</td>
+        <td>
+          {% if service.building_meter %}
+            <a class="link" href="{% url 'manage:building_meter_edit' service.building_meter.pk %}">{{ service.building_meter.serial_number }}</a>
+            {% if not service.building_meter.is_active %}<span class="badge badge-inactive">неактивен</span>{% endif %}
+          {% elif service.allocation == 'area_share' %}
+            <a class="link" href="{% url 'manage:building_meter_create' %}?service={{ service.pk }}">Добавить</a>
+          {% else %}—{% endif %}
+        </td>
+        <td>
+          {% if service.is_active %}<span class="badge badge-active">активна</span>
+          {% else %}<span class="badge badge-inactive">неактивна</span>{% endif %}
+        </td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:service_edit' service.pk %}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<div class="card empty" style="margin-top:16px">
+  Услуг пока нет. Добавьте электричество, газ, отопление или воду.
+  <div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:service_create' %}">Добавить услугу</a></div>
+</div>
+{% endif %}
+{% endblock %}

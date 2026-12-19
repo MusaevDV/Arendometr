@@ -1,0 +1,69 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Оплаты — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Оплаты</h1>
+    <p class="muted">Поступления по договорам и их привязка к начислениям</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn btn-primary" href="{% url 'manage:payment_new' %}">Внести оплату</a>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat-label">Получено оплат</span>
+    <span class="stat-value">{{ paid_total|money }} ₽</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Начислено всего</span>
+    <span class="stat-value">{{ accrued_total|money }} ₽</span>
+  </div>
+  <div class="stat {% if debt > 0 %}stat-warn{% endif %}">
+    <span class="stat-label">Задолженность</span>
+    <span class="stat-value">{{ debt|money }} ₽</span>
+  </div>
+</div>
+
+{% if payments %}
+<section class="card table-card">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Дата</th><th>Договор</th><th>Арендатор</th><th>Начисление</th>
+        <th class="num">Сумма</th><th>Назначение</th><th>Кто внёс</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for payment in payments %}
+      <tr>
+        <td>{{ payment.paid_on|date:"d.m.Y" }}</td>
+        <td><a class="link" href="{% url 'manage:contract_detail' payment.contract.pk %}">№ {{ payment.contract.number }}</a></td>
+        <td>{{ payment.contract.tenant.display_name }}</td>
+        <td>
+          {% if payment.accrual %}
+            <a class="link" href="{% url 'manage:accrual_detail' payment.accrual.pk %}">{{ payment.accrual.period|date:"m.Y" }}</a>
+          {% else %}—{% endif %}
+        </td>
+        <td class="num"><strong>{{ payment.amount|money }} ₽</strong></td>
+        <td>{{ payment.purpose|default:"—" }}</td>
+        <td>{{ payment.created_by|default:"—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<div class="card empty">
+  Оплат пока нет.
+  <div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:payment_new' %}">Внести первую</a></div>
+</div>
+{% endif %}
+
+<p class="field-help" style="margin-top:14px">
+  Оплата, привязанная к начислению, уменьшает долг этого начисления. Оплата только по договору
+  учитывается в общем долге по договору, но не закрывает конкретное начисление.
+</p>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "manage/form_page.html" %}
+{% block extra %}
+{{ accrual_contracts|json_script:"accrual-contracts" }}
+<script>
+  (function () {
+    const contractSelect = document.getElementById('id_contract');
+    const accrualSelect = document.getElementById('id_accrual');
+    if (!contractSelect || !accrualSelect) return;
+    const accrualContracts = JSON.parse(document.getElementById('accrual-contracts').textContent);
+
+    function syncAccruals() {
+      const contractId = contractSelect.value;
+      Array.from(accrualSelect.options).forEach(function (option) {
+        if (!option.value) return;
+        const belongs = accrualContracts[option.value] === contractId;
+        option.hidden = !belongs;
+        option.disabled = !belongs;
+      });
+      const selected = accrualSelect.selectedOptions[0];
+      if (selected && selected.disabled) {
+        accrualSelect.value = '';
+      }
+    }
+
+    contractSelect.addEventListener('change', syncAccruals);
+    syncAccruals();
+  })();
+</script>
+{% endblock %}

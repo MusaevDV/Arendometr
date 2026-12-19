@@ -6,16 +6,82 @@ app_name = "manage"
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+
+    path("landlords/", views.landlords, name="landlords"),
+    path("landlords/new/", views.landlord_create, name="landlord_create"),
+    path("landlords/<int:pk>/edit/", views.landlord_edit, name="landlord_edit"),
+
+    path("buildings/", views.buildings, name="buildings"),
+    path("buildings/new/", views.building_create, name="building_create"),
+    path("buildings/<int:pk>/", views.building_detail, name="building_detail"),
+    path("buildings/<int:pk>/edit/", views.building_edit, name="building_edit"),
+
+    path("premises/", views.premises, name="premises"),
+    path("premises/new/", views.premise_create, name="premise_create"),
+    path("premises/<int:pk>/edit/", views.premise_edit, name="premise_edit"),
+
+    path("tenants/", views.tenants, name="tenants"),
+    path("tenants/new/", views.tenant_create, name="tenant_create"),
+    path("tenants/<int:pk>/", views.tenant_detail, name="tenant_detail"),
+    path("tenants/<int:pk>/edit/", views.tenant_edit, name="tenant_edit"),
+    path("tenants/<int:pk>/account/", views.tenant_create_account, name="tenant_create_account"),
+    path("tenants/<int:pk>/max-link/", views.tenant_max_link, name="tenant_max_link"),
+
+    path("contracts/", views.contracts, name="contracts"),
+    path("contracts/new/", views.contract_create, name="contract_create"),
+    path("contracts/<int:pk>/", views.contract_detail, name="contract_detail"),
+    path("contracts/<int:pk>/edit/", views.contract_edit, name="contract_edit"),
+    path(
+        "contracts/<int:contract_pk>/equipment/new/",
+        views.contract_equipment_create,
+        name="contract_equipment_create",
+    ),
+    path(
+        "contracts/<int:contract_pk>/equipment/<int:pk>/edit/",
+        views.contract_equipment_edit,
+        name="contract_equipment_edit",
+    ),
+    path(
+        "contracts/<int:contract_pk>/equipment/<int:pk>/delete/",
+        views.contract_equipment_delete,
+        name="contract_equipment_delete",
+    ),
+
+    path("equipment/", views.equipment, name="equipment"),
+    path("equipment/new/", views.equipment_create, name="equipment_create"),
+    path("equipment/<int:pk>/edit/", views.equipment_edit, name="equipment_edit"),
+
+    path("services/", views.services, name="services"),
+    path("services/new/", views.service_create, name="service_create"),
+    path("services/<int:pk>/edit/", views.service_edit, name="service_edit"),
+
+    path("meters/", views.meters, name="meters"),
+    path("meters/new/", views.meter_create, name="meter_create"),
+    path("meters/<int:pk>/edit/", views.meter_edit, name="meter_edit"),
+    path("building-meters/new/", views.building_meter_create, name="building_meter_create"),
+    path(
+        "building-meters/<int:pk>/edit/",
+        views.building_meter_edit,
+        name="building_meter_edit",
+    ),
+
     path("readings/", views.readings, name="readings"),
+    path("building-charges/", views.building_charges, name="building_charges"),
+
     path("accruals/", views.accruals, name="accruals"),
+    path("accruals/generate/", views.accrual_generate, name="accrual_generate"),
     path("accruals/new/", views.accrual_create, name="accrual_create"),
     path("accruals/<int:pk>/", views.accrual_detail, name="accrual_detail"),
     path("accruals/<int:pk>/recalc/", views.accrual_recalc, name="accrual_recalc"),
     path("accruals/<int:pk>/issue/", views.accrual_issue, name="accrual_issue"),
     path("accruals/<int:pk>/lines/", views.accrual_add_line, name="accrual_add_line"),
     path("accruals/<int:pk>/payments/", views.payment_create, name="payment_create"),
+
+    path("payments/", views.payments, name="payments"),
+    path("payments/new/", views.payment_new, name="payment_new"),
+
+    path("documents/", views.documents, name="documents"),
     path("documents/<int:pk>/", views.document_view, name="document_view"),
-    path("tenants/", views.tenants, name="tenants"),
-    path("tenants/<int:pk>/max-link/", views.tenant_max_link, name="tenant_max_link"),
+
     path("max-link/", views.my_max_link, name="my_max_link"),
 ]

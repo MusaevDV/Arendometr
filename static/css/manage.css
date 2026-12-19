@@ -15,6 +15,7 @@
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
 }
 
 .sidebar .brand { color: #fff; font-size: 20px; }
@@ -68,12 +69,13 @@
 
 .manage-main h1 { font-size: 27px; }
 
-.quick-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.quick-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 
 /* Показания */
-.month-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.month-form, .filter-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .month-form .field { gap: 4px; }
 .month-form input[type="month"] { max-width: 180px; }
+.filter-form .field { gap: 4px; min-width: 190px; }
 
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 18px 0; }
 .tabs a {
@@ -151,3 +153,97 @@
 
 .radio { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 14px; }
 .radio input { width: auto; }
+
+/* Навигация и общие блоки панели */
+.nav-group {
+  margin: 16px 12px 5px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: #6f8597;
+}
+.nav-group:first-child { margin-top: 0; }
+.back-link { display: inline-block; margin-bottom: 6px; }
+.empty-action { margin-top: 12px; }
+.action-card { padding-bottom: 16px; }
+.btn-separator { height: 1px; background: var(--line); margin: 18px 0 14px; }
+.divider { height: 1px; background: var(--line); margin: 18px 0 14px; }
+.subtle-note { margin: 14px 0 0; color: var(--muted); font-size: 13px; white-space: pre-line; }
+.badge-inactive { background: #eef2f6; color: #4a5a6a; }
+.text-ok { color: var(--ok); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover { background: #8e2f2f; }
+
+/* Прогресс загрузки */
+.progress {
+  height: 6px;
+  border-radius: 999px;
+  background: #e8eef4;
+  overflow: hidden;
+  min-width: 90px;
+}
+.progress > span { display: block; height: 100%; max-width: 100%; background: var(--brand); }
+.progress-lg { height: 10px; margin-top: 12px; }
+
+/* Формы */
+.form-card { max-width: 940px; }
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px 18px;
+}
+.form-grid .field-wide { grid-column: 1 / -1; }
+.form-section {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px 16px;
+  margin: 0 0 16px;
+}
+.form-section legend {
+  padding: 0 6px;
+  font-weight: 650;
+  font-size: 14px;
+  color: var(--brand-dark);
+}
+.field > label { font-size: 13px; font-weight: 600; color: #3b4757; }
+.field input[type="checkbox"] { width: auto; padding: 0; }
+.check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.check-label span { font-size: 14px; font-weight: 500; color: var(--ink); }
+.field-help { display: block; margin: 0; color: var(--muted); font-size: 12px; }
+.field-error input, .field-error select, .field-error textarea { border-color: var(--danger); }
+.calc-preview {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #eef4fa;
+  color: #1f4f73;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Действия в таблицах */
+.table .actions { white-space: nowrap; text-align: right; }
+.table .actions .btn, .table .actions .action-form { display: inline-block; margin: 2px 0; }
+.action-form { display: inline; }
+.inline-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Ручные начисления по зданию */
+.charge-input, .charge-comment {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  background: #fff;
+}
+.charge-input { max-width: 150px; text-align: right; }
+.charge-comment { min-width: 200px; }
+.value-cell { white-space: nowrap; }

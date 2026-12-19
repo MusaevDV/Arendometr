@@ -1,0 +1,86 @@
+{% extends "manage/base.html" %}
+{% load money l10n %}
+{% block title %}Начисления по зданию — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Начисления по зданию</h1>
+    <p class="muted">Общая стоимость услуги за месяц для распределения по доле площади</p>
+  </div>
+</div>
+
+<form method="get" class="month-form">
+  <label class="field">
+    <span>Месяц</span>
+    <input type="month" name="period" value="{{ period|date:'Y-m' }}" required>
+  </label>
+  <button class="btn" type="submit">Показать</button>
+  <a class="btn" href="{% url 'manage:readings' %}?period={{ period|date:'Y-m' }}">К показаниям</a>
+</form>
+
+<div class="alert alert-info" style="margin-top:16px">
+  Сумма используется для услуг с распределением «по доле площади», когда по общедомовому
+  счётчику нет показаний за выбранный месяц. Если показания есть, распределяется расчёт
+  по счётчику, а ручная сумма не применяется.
+</div>
+
+{% if rows %}
+<form method="post" style="margin-top:16px">
+  {% csrf_token %}
+  <input type="hidden" name="period" value="{{ period|date:'Y-m' }}">
+  <section class="card table-card">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Здание</th><th>Услуга</th><th>Общедомовой счётчик</th>
+          <th class="num">Ручная сумма, ₽</th><th>Комментарий</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>{{ row.service.building.name }}</td>
+          <td>
+            <strong>{{ row.service.name }}</strong>
+            <div class="muted small">тариф {{ row.service.tariff|floatformat:"-4" }} ₽/{{ row.service.unit }}</div>
+          </td>
+          <td>
+            {% if row.meter %}
+              {{ row.meter.serial_number }}
+              {% if row.has_consumption %}
+                <div class="muted small">расход {{ row.consumption|floatformat:"-3" }} {{ row.service.unit }}{% if row.meter_cost %} · {{ row.meter_cost|money }} ₽{% endif %}</div>
+              {% else %}
+                <div class="muted small">нет показаний за месяц — используется ручная сумма</div>
+              {% endif %}
+            {% else %}
+              <span class="muted">счётчика нет</span>
+            {% endif %}
+          </td>
+          <td class="value-cell">
+            <input type="text" inputmode="decimal" class="charge-input"
+                   name="charge_{{ row.service.pk }}"
+                   value="{% if row.charge %}{{ row.charge.amount|unlocalize }}{% endif %}"
+                   placeholder="—">
+          </td>
+          <td>
+            <input type="text" class="charge-comment" name="comment_{{ row.service.pk }}"
+                   value="{% if row.charge %}{{ row.charge.comment }}{% endif %}"
+                   placeholder="Например, счёт теплосети">
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">Сохранить суммы</button>
+    <span class="muted small">Пустые поля не меняют ранее сохранённые суммы.</span>
+  </div>
+</form>
+{% else %}
+<div class="card empty" style="margin-top:16px">
+  Нет активных услуг с распределением «по доле площади».
+  <div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:service_create' %}">Добавить услугу</a></div>
+</div>
+{% endif %}
+{% endblock %}

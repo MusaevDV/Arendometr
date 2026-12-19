@@ -15,9 +15,23 @@
 
     <nav class="sidebar-nav">
       <a href="{% url 'manage:dashboard' %}" class="{% if section == 'dashboard' %}active{% endif %}">Дашборд</a>
-      <a href="{% url 'manage:readings' %}" class="{% if section == 'readings' %}active{% endif %}">Показания</a>
-      <a href="{% url 'manage:accruals' %}" class="{% if section == 'accruals' %}active{% endif %}">Начисления</a>
+      <div class="nav-group">Объекты</div>
+      <a href="{% url 'manage:buildings' %}" class="{% if section == 'buildings' %}active{% endif %}">Здания</a>
+      <a href="{% url 'manage:premises' %}" class="{% if section == 'premises' %}active{% endif %}">Помещения</a>
+      <a href="{% url 'manage:contracts' %}" class="{% if section == 'contracts' %}active{% endif %}">Договоры</a>
       <a href="{% url 'manage:tenants' %}" class="{% if section == 'tenants' %}active{% endif %}">Арендаторы</a>
+      <a href="{% url 'manage:equipment' %}" class="{% if section == 'equipment' %}active{% endif %}">Оборудование</a>
+      <div class="nav-group">Коммунальные</div>
+      <a href="{% url 'manage:services' %}" class="{% if section == 'services' %}active{% endif %}">Услуги и тарифы</a>
+      <a href="{% url 'manage:meters' %}" class="{% if section == 'meters' %}active{% endif %}">Счётчики</a>
+      <a href="{% url 'manage:readings' %}" class="{% if section == 'readings' %}active{% endif %}">Показания</a>
+      <a href="{% url 'manage:building_charges' %}" class="{% if section == 'charges' %}active{% endif %}">Начисления по зданию</a>
+      <div class="nav-group">Финансы</div>
+      <a href="{% url 'manage:accruals' %}" class="{% if section == 'accruals' %}active{% endif %}">Начисления</a>
+      <a href="{% url 'manage:payments' %}" class="{% if section == 'payments' %}active{% endif %}">Оплаты</a>
+      <a href="{% url 'manage:documents' %}" class="{% if section == 'documents' %}active{% endif %}">Документы</a>
+      <div class="nav-group">Настройки</div>
+      <a href="{% url 'manage:landlords' %}" class="{% if section == 'landlords' %}active{% endif %}">Реквизиты</a>
     </nav>
 
     <div class="sidebar-links">

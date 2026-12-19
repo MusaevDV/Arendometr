@@ -1,0 +1,96 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Счётчики — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Счётчики</h1>
+    <p class="muted">Индивидуальные счётчики помещений и общедомовые счётчики услуг</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn" href="{% url 'manage:building_meter_create' %}">Новый общедомовой</a>
+    <a class="btn btn-primary" href="{% url 'manage:meter_create' %}">Новый счётчик</a>
+  </div>
+</div>
+
+<section class="card table-card">
+  <h2 class="card-title">Индивидуальные счётчики</h2>
+  {% if meters %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Объект</th><th>Услуга</th><th>Серийный номер</th>
+        <th class="num">Начальные показания</th><th>Последнее показание</th><th>Статус</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for meter in meters %}
+      <tr>
+        <td>{{ meter.premises.building.name }}, пом. {{ meter.premises.number }}</td>
+        <td>{{ meter.service.name }}</td>
+        <td>{{ meter.serial_number }}</td>
+        <td class="num">{{ meter.initial_value|floatformat:"-3" }}</td>
+        <td>
+          {% if meter.latest_reading %}
+            {{ meter.latest_reading.value|floatformat:"-3" }}
+            <span class="muted small">{{ meter.service.unit }} за {{ meter.latest_reading.period|date:"m.Y" }}</span>
+          {% else %}—{% endif %}
+        </td>
+        <td>
+          {% if meter.is_active %}<span class="badge badge-active">активен</span>
+          {% else %}<span class="badge badge-inactive">неактивен</span>{% endif %}
+        </td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:meter_edit' meter.pk %}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty">Индивидуальных счётчиков пока нет.</p>
+  {% endif %}
+</section>
+
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Общедомовые счётчики</h2>
+    <a class="btn btn-small" href="{% url 'manage:building_meter_create' %}">Добавить</a>
+  </div>
+  {% if building_meters %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Здание</th><th>Услуга</th><th>Серийный номер</th>
+        <th class="num">Начальные показания</th><th>Последнее показание</th><th>Статус</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for meter in building_meters %}
+      <tr>
+        <td>{{ meter.service.building.name }}</td>
+        <td>{{ meter.service.name }}</td>
+        <td>{{ meter.serial_number }}</td>
+        <td class="num">{{ meter.initial_value|floatformat:"-3" }}</td>
+        <td>
+          {% if meter.latest_reading %}
+            {{ meter.latest_reading.value|floatformat:"-3" }}
+            <span class="muted small">{{ meter.service.unit }} за {{ meter.latest_reading.period|date:"m.Y" }}</span>
+          {% else %}—{% endif %}
+        </td>
+        <td>
+          {% if meter.is_active %}<span class="badge badge-active">активен</span>
+          {% else %}<span class="badge badge-inactive">неактивен</span>{% endif %}
+        </td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:building_meter_edit' meter.pk %}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty">Общедомовых счётчиков пока нет.</p>
+  {% endif %}
+</section>
+{% endblock %}

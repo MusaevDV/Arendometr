@@ -4,42 +4,53 @@
 <div class="page-head">
   <div>
     <h1>Арендаторы</h1>
-    <p class="muted">Ссылка одноразовая: открыть в MAX и нажать «Начать»</p>
+    <p class="muted">Карточки арендаторов, доступ в кабинет и привязка MAX</p>
   </div>
   <div class="quick-actions">
     <form method="post" action="{% url 'manage:my_max_link' %}">
       {% csrf_token %}
       <button class="btn" type="submit">Ссылка для меня</button>
     </form>
+    <a class="btn btn-primary" href="{% url 'manage:tenant_create' %}">Новый арендатор</a>
   </div>
 </div>
 
 <section class="card table-card">
   <table class="table">
     <thead>
-      <tr><th>Арендатор</th><th class="num">Договоров</th><th>MAX</th><th></th></tr>
+      <tr><th>Арендатор</th><th class="num">Договоров</th><th>Учётная запись</th><th>MAX</th><th></th></tr>
     </thead>
     <tbody>
       {% for row in rows %}
       <tr>
         <td>
-          {{ row.tenant.display_name }}
-          <div class="muted small">{{ row.tenant.get_kind_display }}</div>
+          <a class="link" href="{% url 'manage:tenant_detail' row.tenant.pk %}">{{ row.tenant.display_name }}</a>
+          <div class="muted small">{{ row.tenant.get_kind_display }}{% if row.tenant.inn %} · ИНН {{ row.tenant.inn }}{% endif %}</div>
         </td>
         <td class="num">{{ row.tenant.contracts.all|length }}</td>
+        <td>
+          {% if row.tenant.user %}
+            {{ row.tenant.user.username }}
+            <div class="muted small">{% if row.tenant.user.has_usable_password %}пароль установлен{% else %}вход через MAX{% endif %}</div>
+          {% else %}
+            <span class="badge badge-inactive">нет</span>
+          {% endif %}
+        </td>
         <td>
           {% if row.account %}<span class="badge badge-active">привязан</span>
           {% else %}<span class="muted">нет</span>{% endif %}
         </td>
-        <td class="num">
-          <form method="post" action="{% url 'manage:tenant_max_link' row.tenant.pk %}">
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:tenant_detail' row.tenant.pk %}">Открыть</a>
+          <a class="btn btn-small" href="{% url 'manage:tenant_edit' row.tenant.pk %}">Изменить</a>
+          <form method="post" action="{% url 'manage:tenant_max_link' row.tenant.pk %}" class="action-form">
             {% csrf_token %}
             <button class="btn btn-small" type="submit">Ссылка в MAX</button>
           </form>
         </td>
       </tr>
       {% empty %}
-      <tr><td colspan="4" class="empty">Арендаторов пока нет.</td></tr>
+      <tr><td colspan="5" class="empty">Арендаторов пока нет.</td></tr>
       {% endfor %}
     </tbody>
   </table>

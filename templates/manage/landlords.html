@@ -1,0 +1,48 @@
+{% extends "manage/base.html" %}
+{% block title %}Реквизиты арендодателя — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Реквизиты арендодателя</h1>
+    <p class="muted">От этих данных зависят УПД и счета на оплату</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn btn-primary" href="{% url 'manage:landlord_create' %}">Добавить арендодателя</a>
+  </div>
+</div>
+
+{% if landlords %}
+<section class="card table-card">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Наименование</th><th>Форма</th><th>ИНН</th><th>НДС</th>
+        <th class="num">Зданий</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for landlord in landlords %}
+      <tr>
+        <td><strong>{{ landlord.name }}</strong></td>
+        <td>{{ landlord.get_kind_display }}</td>
+        <td>{{ landlord.inn|default:"—" }}</td>
+        <td>
+          {% if landlord.is_vat_payer %}<span class="badge badge-active">плательщик НДС</span>
+          {% else %}<span class="badge badge-inactive">без НДС</span>{% endif %}
+        </td>
+        <td class="num">{{ landlord.buildings_count }}</td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:landlord_edit' landlord.pk %}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<div class="card empty">
+  Арендодатель ещё не добавлен — без него закрывающие документы не сформируются.
+  <div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:landlord_create' %}">Добавить реквизиты</a></div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends "manage/base.html" %}
+{% load money l10n %}
+{% block title %}Здания — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Здания</h1>
+    <p class="muted">Объекты, их площади и загрузка действующими договорами</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn btn-primary" href="{% url 'manage:building_create' %}">Новое здание</a>
+  </div>
+</div>
+
+{% if buildings %}
+<section class="card table-card">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Здание</th><th>Адрес</th><th>Арендодатель</th>
+        <th class="num">Площадь</th><th class="num">Помещений</th>
+        <th class="num">Занято</th><th>Загрузка</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for building in buildings %}
+      <tr>
+        <td><a class="link" href="{% url 'manage:building_detail' building.pk %}">{{ building.name }}</a></td>
+        <td>{{ building.address }}</td>
+        <td>{{ building.landlord|default:"—" }}</td>
+        <td class="num">{{ building.total_area|money }} м²</td>
+        <td class="num">{{ building.premises_count }}</td>
+        <td class="num">{{ building.occupied_area|money }} м²</td>
+        <td>
+          <div class="progress"><span style="width: {{ building.occupancy|unlocalize }}%;"></span></div>
+          <span class="muted small">{{ building.occupancy|floatformat:1 }}%</span>
+        </td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:building_edit' building.pk %}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<div class="card empty">
+  Зданий пока нет.
+  <div class="empty-action"><a class="btn btn-primary" href="{% url 'manage:building_create' %}">Добавить первое</a></div>
+</div>
+{% endif %}
+{% endblock %}

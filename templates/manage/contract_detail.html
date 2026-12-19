@@ -1,0 +1,202 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Договор № {{ contract.number }} — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="link muted back-link" href="{% url 'manage:contracts' %}">← Все договоры</a>
+    <h1>Договор № {{ contract.number }}</h1>
+    <p class="muted">
+      <a class="link" href="{% url 'manage:tenant_detail' contract.tenant.pk %}">{{ contract.tenant.display_name }}</a>
+      · {{ contract.premises.building.name }}, пом. {{ contract.premises.number }}
+      {% if contract.premises.building.landlord %} · {{ contract.premises.building.landlord }}{% endif %}
+    </p>
+  </div>
+  <div class="quick-actions">
+    <span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span>
+    <a class="btn" href="{% url 'manage:contract_edit' contract.pk %}">Изменить</a>
+    <a class="btn btn-primary" href="{% url 'manage:accrual_create' %}?contract={{ contract.pk }}">Начислить</a>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat-label">Площадь</span>
+    <span class="stat-value">{{ contract.area|money }} м²</span>
+    <span class="muted small">доля {{ contract.share_percent }}%</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Аренда в месяц</span>
+    <span class="stat-value">{{ contract.monthly_rent|money }} ₽</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Оборудование</span>
+    <span class="stat-value">{{ equipment_monthly|money }} ₽</span>
+    <span class="muted small">по активным позициям</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Начислено всего</span>
+    <span class="stat-value">{{ accrued_total|money }} ₽</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Оплачено</span>
+    <span class="stat-value">{{ paid_total|money }} ₽</span>
+  </div>
+  <div class="stat {% if debt > 0 %}stat-warn{% endif %}">
+    <span class="stat-label">Долг по договору</span>
+    <span class="stat-value">{{ debt|money }} ₽</span>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <h2 class="card-title">Условия договора</h2>
+    <dl class="facts facts-vertical">
+      <div><dt>Арендатор</dt><dd>{{ contract.tenant.display_name }}</dd></div>
+      <div><dt>Помещение</dt><dd>{{ contract.premises.building.name }}, пом. {{ contract.premises.number }}</dd></div>
+      <div><dt>Площадь договора</dt><dd>{{ contract.area|money }} м² из {{ contract.premises.building.total_area|money }} м² здания</dd></div>
+      <div><dt>Доля площади</dt><dd>{{ contract.share_percent }}%</dd></div>
+      <div><dt>Способ расчёта аренды</dt><dd>{{ contract.get_rent_basis_display }}</dd></div>
+      {% if contract.rent_basis == 'area_rate' %}
+        <div><dt>Ставка</dt><dd>{{ contract.rent_rate|money }} ₽/м² в месяц</dd></div>
+      {% elif contract.rent_basis == 'share_of_total' %}
+        <div><dt>Общая аренда здания</dt><dd>{{ contract.building_total_rent|money }} ₽/мес</dd></div>
+      {% else %}
+        <div><dt>Фиксированная аренда</dt><dd>{{ contract.fixed_rent_amount|money }} ₽/мес</dd></div>
+      {% endif %}
+      <div><dt>День начисления</dt><dd>{{ contract.accrual_day }} числа каждого месяца</dd></div>
+      <div><dt>День оплаты</dt><dd>{{ contract.payment_day }} числа</dd></div>
+      <div><dt>Депозит</dt><dd>{{ contract.deposit|money }} ₽</dd></div>
+      <div><dt>Подписан</dt><dd>{{ contract.signed_on|date:"d.m.Y" }}</dd></div>
+      <div><dt>Срок аренды</dt><dd>{{ contract.starts_on|date:"d.m.Y" }} — {% if contract.ends_on %}{{ contract.ends_on|date:"d.m.Y" }}{% else %}бессрочно{% endif %}</dd></div>
+      <div>
+        <dt>Файл договора</dt>
+        <dd>{% if contract.file %}<a class="link" href="{{ contract.file.url }}" target="_blank" rel="noopener">Открыть PDF</a>{% else %}—{% endif %}</dd>
+      </div>
+      {% if contract.comment %}<div><dt>Примечание</dt><dd>{{ contract.comment }}</dd></div>{% endif %}
+    </dl>
+  </section>
+
+  <section class="card">
+    <div class="card-head-inline">
+      <h2 class="card-title">Оборудование в договоре</h2>
+      <a class="btn btn-small" href="{% url 'manage:contract_equipment_create' contract.pk %}">Добавить</a>
+    </div>
+    {% if equipment_items %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Позиция</th><th class="num">Кол-во</th><th class="num">Ставка</th>
+          <th class="num">Сумма</th><th>Срок</th><th>Статус</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in equipment_items %}
+        <tr>
+          <td>
+            <a class="link" href="{% url 'manage:equipment_edit' item.equipment.pk %}">{{ item.equipment.name }}</a>
+            {% if item.equipment.inventory_number %}<div class="muted small">инв. {{ item.equipment.inventory_number }}</div>{% endif %}
+          </td>
+          <td class="num">{{ item.quantity }}</td>
+          <td class="num">{{ item.monthly_rate|money }} ₽</td>
+          <td class="num">{{ item.monthly_amount|money }} ₽</td>
+          <td>
+            {{ item.starts_on|date:"d.m.Y" }}
+            {% if item.ends_on %} — {{ item.ends_on|date:"d.m.Y" }}{% endif %}
+          </td>
+          <td>
+            {% if item.is_active %}<span class="badge badge-active">в аренде</span>
+            {% else %}<span class="badge badge-inactive">не в аренде</span>{% endif %}
+          </td>
+          <td class="actions">
+            <a class="btn btn-small" href="{% url 'manage:contract_equipment_edit' contract.pk item.pk %}">Изменить</a>
+            <form method="post" action="{% url 'manage:contract_equipment_delete' contract.pk item.pk %}" class="action-form" onsubmit="return confirm('Удалить позицию оборудования из договора?');">
+              {% csrf_token %}
+              <button class="btn btn-small btn-danger" type="submit">Удалить</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p class="muted">Оборудование к договору не привязано.</p>
+    {% endif %}
+    <p class="field-help" style="margin-top:10px">
+      Ставка 0 в позиции означает: взять ставку из карточки оборудования. Когда технику вернули,
+      снимите флаг «В аренде» — строка останется в договоре, но перестанет попадать в начисления.
+    </p>
+  </section>
+</div>
+
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Начисления</h2>
+    <div class="quick-actions">
+      <a class="btn btn-small" href="{% url 'manage:payment_new' %}?contract={{ contract.pk }}">Внести оплату</a>
+      <a class="btn btn-small btn-primary" href="{% url 'manage:accrual_create' %}?contract={{ contract.pk }}">Новое начисление</a>
+    </div>
+  </div>
+  {% if accruals %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Период</th><th class="num">Аренда</th><th class="num">Оборудование</th>
+        <th class="num">Коммунальные</th><th class="num">Итого</th><th class="num">Оплачено</th>
+        <th class="num">Долг</th><th>Статус</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for accrual in accruals %}
+      <tr>
+        <td><a class="link" href="{% url 'manage:accrual_detail' accrual.pk %}">{{ accrual.period|date:"m.Y" }}</a></td>
+        <td class="num">{{ accrual.rent_amount|money }} ₽</td>
+        <td class="num">{{ accrual.equipment_amount|money }} ₽</td>
+        <td class="num">{{ accrual.utilities_amount|money }} ₽</td>
+        <td class="num"><strong>{{ accrual.total_amount|money }} ₽</strong></td>
+        <td class="num">{{ accrual.paid_amount|money }} ₽</td>
+        <td class="num {% if accrual.debt > 0 %}text-danger{% endif %}">{{ accrual.debt|money }} ₽</td>
+        <td><span class="badge badge-{{ accrual.status }}">{{ accrual.get_status_display }}</span></td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:accrual_detail' accrual.pk %}">Открыть</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty">Начислений по договору пока нет.</p>
+  {% endif %}
+</section>
+
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Закрывающие документы</h2>
+  </div>
+  {% if documents %}
+  <table class="table">
+    <thead>
+      <tr><th>Документ</th><th>Номер</th><th>Дата</th><th>Период</th><th class="num">Сумма</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for document in documents %}
+      <tr>
+        <td>{{ document.get_kind_display }}</td>
+        <td>{{ document.number }}</td>
+        <td>{{ document.doc_date|date:"d.m.Y" }}</td>
+        <td>{{ document.accrual.period|date:"m.Y" }}</td>
+        <td class="num">{{ document.total_amount|money }} ₽</td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:document_view' document.pk %}" target="_blank" rel="noopener">Открыть</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% elif contract.needs_closing_documents %}
+    <p class="muted">Документы появятся после выставления начисления.</p>
+  {% else %}
+    <p class="muted">Арендатор — физлицо, закрывающие документы не формируются.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,113 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}{{ tenant.display_name }} — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="link muted back-link" href="{% url 'manage:tenants' %}">← Все арендаторы</a>
+    <h1>{{ tenant.display_name }}</h1>
+    <p class="muted">{{ tenant.get_kind_display }}{% if tenant.inn %} · ИНН {{ tenant.inn }}{% endif %}</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn" href="{% url 'manage:tenant_edit' tenant.pk %}">Изменить</a>
+    <a class="btn btn-primary" href="{% url 'manage:contract_create' %}?tenant={{ tenant.pk }}">Новый договор</a>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <h2 class="card-title">Реквизиты</h2>
+    <dl class="facts facts-vertical">
+      <div><dt>Полное наименование</dt><dd>{{ tenant.name }}</dd></div>
+      {% if tenant.short_name %}<div><dt>Короткое название</dt><dd>{{ tenant.short_name }}</dd></div>{% endif %}
+      {% if tenant.inn %}<div><dt>ИНН</dt><dd>{{ tenant.inn }}</dd></div>{% endif %}
+      {% if tenant.kpp %}<div><dt>КПП</dt><dd>{{ tenant.kpp }}</dd></div>{% endif %}
+      {% if tenant.ogrnip %}<div><dt>ОГРН / ОГРНИП</dt><dd>{{ tenant.ogrnip }}</dd></div>{% endif %}
+      {% if tenant.passport %}<div><dt>Паспорт</dt><dd>{{ tenant.passport }}</dd></div>{% endif %}
+      {% if tenant.address %}<div><dt>Адрес</dt><dd>{{ tenant.address }}</dd></div>{% endif %}
+      {% if tenant.phone %}<div><dt>Телефон</dt><dd>{{ tenant.phone }}</dd></div>{% endif %}
+      {% if tenant.email %}<div><dt>E-mail</dt><dd>{{ tenant.email }}</dd></div>{% endif %}
+      {% if tenant.bank_name %}<div><dt>Банк</dt><dd>{{ tenant.bank_name }}</dd></div>{% endif %}
+      {% if tenant.bik %}<div><dt>БИК</dt><dd>{{ tenant.bik }}</dd></div>{% endif %}
+      {% if tenant.account %}<div><dt>Расчётный счёт</dt><dd>{{ tenant.account }}</dd></div>{% endif %}
+      <div>
+        <dt>Закрывающие документы</dt>
+        <dd>{% if tenant.needs_closing_documents %}формируются{% else %}не формируются (физлицо){% endif %}</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Доступ в личный кабинет</h2>
+    {% if has_user %}
+      <dl class="facts facts-vertical">
+        <div><dt>Логин</dt><dd>{{ tenant.user.username }}</dd></div>
+        <div><dt>Роль</dt><dd>{{ tenant.user.get_role_display }}</dd></div>
+        <div>
+          <dt>Пароль</dt>
+          <dd>{% if has_usable_password %}установлен{% else %}не задан (вход через MAX){% endif %}</dd>
+        </div>
+        <div>
+          <dt>MAX</dt>
+          <dd>
+            {% if account %}
+              <span class="badge badge-active">привязан</span>
+              <span class="muted small">ID {{ account.max_user_id }}</span>
+            {% else %}
+              <span class="badge badge-inactive">не привязан</span>
+            {% endif %}
+          </dd>
+        </div>
+      </dl>
+    {% else %}
+      <p class="muted">Учётной записи ещё нет. Создайте её, чтобы арендатор мог входить в личный кабинет.</p>
+      <form method="post" action="{% url 'manage:tenant_create_account' tenant.pk %}">
+        {% csrf_token %}
+        <button class="btn btn-primary" type="submit">Создать учётную запись</button>
+      </form>
+      <p class="field-help">Логин и пароль будут показаны один раз после создания.</p>
+    {% endif %}
+
+    <div class="btn-separator"></div>
+    <form method="post" action="{% url 'manage:tenant_max_link' tenant.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="detail">
+      <button class="btn" type="submit">Ссылка для привязки MAX</button>
+    </form>
+  </section>
+</div>
+
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Договоры</h2>
+    <a class="btn btn-small" href="{% url 'manage:contract_create' %}?tenant={{ tenant.pk }}">Новый договор</a>
+  </div>
+  {% if contracts %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Договор</th><th>Объект</th><th class="num">Площадь</th>
+        <th class="num">Аренда в месяц</th><th>Статус</th><th>Срок</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for contract in contracts %}
+      <tr>
+        <td><a class="link" href="{% url 'manage:contract_detail' contract.pk %}">№ {{ contract.number }}</a></td>
+        <td>{{ contract.premises.building.name }}, пом. {{ contract.premises.number }}</td>
+        <td class="num">{{ contract.area|money }} м²</td>
+        <td class="num">{{ contract.monthly_rent|money }} ₽</td>
+        <td><span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span></td>
+        <td>{{ contract.starts_on|date:"d.m.Y" }} — {% if contract.ends_on %}{{ contract.ends_on|date:"d.m.Y" }}{% else %}бессрочно{% endif %}</td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:contract_edit' contract.pk %}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty">Договоров с этим арендатором пока нет.</p>
+  {% endif %}
+</section>
+{% endblock %}
