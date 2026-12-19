@@ -180,3 +180,19 @@ class PortalTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(self.accrual.payments.filter(amount=Decimal("5000.00")).exists())
         self.assertEqual(self.accrual.debt, self.accrual.total_amount - Decimal("5000.00"))
+
+
+class HealthzTests(TestCase):
+    """Healthcheck должен отвечать 200 по внутреннему HTTP и в продакшене."""
+
+    @override_settings(SECURE_SSL_REDIRECT=True)
+    def test_healthz_not_redirected(self):
+        response = self.client.get("/healthz/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok", "database": "ok"})
+
+    @override_settings(SECURE_SSL_REDIRECT=True)
+    def test_other_paths_still_redirect_to_https(self):
+        response = self.client.get("/login/")
+        self.assertEqual(response.status_code, 301)
+        self.assertTrue(response["Location"].startswith("https://"))

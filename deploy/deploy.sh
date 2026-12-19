@@ -18,7 +18,10 @@ docker compose -f docker-compose.prod.yml --env-file .env up -d --build --remove
 
 echo "==> ждём /healthz/ на 127.0.0.1:${PORT}"
 for _ in $(seq 1 60); do
-    if curl -fsS "http://127.0.0.1:${PORT}/healthz/" >/dev/null 2>&1; then
+    # Именно 200: 301 от SSL-редиректа не должен считаться успехом, иначе
+    # Docker healthcheck контейнера web будет помечать его unhealthy.
+    code="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/healthz/" 2>/dev/null || true)"
+    if [ "$code" = "200" ]; then
         echo "==> OK: http://127.0.0.1:${PORT}/healthz/"
         docker compose -f docker-compose.prod.yml --env-file .env ps
         exit 0

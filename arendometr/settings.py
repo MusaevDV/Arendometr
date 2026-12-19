@@ -164,6 +164,11 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool(
     "DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", SECURE_HSTS_SECONDS > 0
 )
 SECURE_HSTS_PRELOAD = env_bool("DJANGO_SECURE_HSTS_PRELOAD", False)
+# Внутренний healthcheck Docker-а ходит по HTTP на 127.0.0.1:8000; при
+# включённом SSL-редиректе он получал 301 и контейнер помечался unhealthy.
+# Снаружи HTTP→HTTPS перенаправляет nginx, поэтому /healthz/ исключён из
+# редиректа (Django сверяет шаблон с путём без ведущего слэша).
+SECURE_REDIRECT_EXEMPT = [r"^healthz/$"]
 
 # Ставка НДС для закрывающих документов (только если арендодатель — плательщик НДС).
 VAT_RATE = 20
