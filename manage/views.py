@@ -10,7 +10,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Count, Prefetch, Sum
+from django.db.models import Count, Prefetch, Q, Sum
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -28,7 +28,15 @@ from accounts.access import (
 from accounts.forms import OwnerMembershipForm, TeamCreateForm
 from accounts.models import OwnerMembership
 from accounts.permissions import ROLE_DEFAULT_PERMISSIONS
-from billing.models import Accrual, AccrualLine, Payment
+from billing.models import (
+    Accrual,
+    AccrualLine,
+    Payment,
+    Supplier,
+    SupplierInvoice,
+    SupplierPayment,
+    TaxCharge,
+)
 from billing.receivables import BUCKETS, contract_receivables, receivables_summary
 from billing.services import build_accrual, build_month, month_start
 from buildings.models import Building, BuildingDocument, Landlord, LandPlot, Premises
@@ -59,6 +67,10 @@ from .forms import (
     MeterForm,
     PaymentForm,
     PremisesForm,
+    SupplierForm,
+    SupplierInvoiceForm,
+    SupplierPaymentForm,
+    TaxChargeForm,
     TenantForm,
     UtilityServiceForm,
 )
@@ -988,6 +1000,31 @@ def buildings(request):
     )
 
 
+def _area_breakdown(building):
+    """Сводка площадей здания по типам помещений."""
+    stats = {
+        row["area_kind"]: row
+        for row in building.premises.values("area_kind").annotate(
+            total=Sum("area"), count=Count("id")
+        )
+    }
+    rows = [
+        {
+            "code": code,
+            "label": label,
+            "area": stats.get(code, {}).get("total", ZERO),
+            "count": stats.get(code, {}).get("count", 0),
+        }
+        for code, label in Premises.AreaKind.choices
+    ]
+    represented = sum((row["area"] for row in rows), ZERO)
+    return {
+        "area_rows": rows,
+        "areas_represented": represented,
+        "areas_unallocated": building.total_area - represented,
+    }
+
+
 @landlord_required
 def building_detail(request, pk):
     building = get_object_or_404(
@@ -1031,6 +1068,7 @@ def building_detail(request, pk):
         if building.share_base_area
         else ZERO
     )
+    area_data = _area_breakdown(building)
     context = {
         "section": "buildings",
         "building": building,
@@ -1044,6 +1082,7 @@ def building_detail(request, pk):
         "occupancy": occupancy,
         "documents_count": building.documents.count(),
         "land_plots_count": building.land_plots.count(),
+        **area_data,
     }
     return render(request, "manage/building_detail.html", context)
 
@@ -1113,6 +1152,7 @@ def building_passport(request, pk):
         .prefetch_related("documents")
         .order_by("name", "pk")
     )
+    area_data = _area_breakdown(building)
     return render(
         request,
         "manage/building_passport.html",
@@ -1121,6 +1161,7 @@ def building_passport(request, pk):
             "building": building,
             "documents": documents,
             "land_plots": land_plots,
+            **area_data,
         },
     )
 
@@ -1395,7 +1436,10 @@ def _premises_meta(buildings):
             "building_area": str(premise.building.share_base_area),
             "title": str(premise),
         }
-        for premise in Premises.objects.filter(building__in=buildings)
+        for premise in Premises.objects.filter(
+            building__in=buildings,
+            area_kind=Premises.AreaKind.RENTABLE,
+        )
         .select_related("building")
         .order_by("building__name", "number")
     }
@@ -1412,7 +1456,9 @@ def contract_create(request):
             initial["tenant"] = tenant_id
     if premises_id.isdigit():
         premise = Premises.objects.filter(
-            pk=int(premises_id), building_id__in=request.building_ids
+            pk=int(premises_id),
+            building_id__in=request.building_ids,
+            area_kind=Premises.AreaKind.RENTABLE,
         ).first()
         if premise is not None:
             initial["premises"] = premises_id
@@ -1435,7 +1481,10 @@ def contract_create(request):
         notice_parts.append(
             f'<a href="{reverse("manage:tenant_create")}">добавить арендатора</a>'
         )
-    if not Premises.objects.filter(building_id__in=request.building_ids).exists():
+    if not Premises.objects.filter(
+        building_id__in=request.building_ids,
+        area_kind=Premises.AreaKind.RENTABLE,
+    ).exists():
         notice_parts.append(
             f'<a href="{reverse("manage:premise_create")}">добавить помещение</a>'
         )
@@ -2237,6 +2286,586 @@ def receivables_export(request):
             ]
         )
     return response
+
+
+def _supplier_invoice_scope(request):
+    return SupplierInvoice.objects.filter(supplier__owner=request.owner).filter(
+        Q(building_id__in=request.building_ids) | Q(building__isnull=True)
+    )
+
+
+def _tax_charge_scope(request):
+    return TaxCharge.objects.filter(owner=request.owner).filter(
+        Q(building_id__in=request.building_ids) | Q(building__isnull=True)
+    )
+
+
+def _supplier_invoice_for_request(request, pk):
+    return get_object_or_404(
+        _supplier_invoice_scope(request)
+        .select_related("supplier", "building")
+        .prefetch_related("payments"),
+        pk=pk,
+    )
+
+
+@landlord_required
+def payables(request):
+    building_filter = None
+    building_id = request.GET.get("building") or ""
+    invoices_qs = _supplier_invoice_scope(request)
+    if building_id.isdigit():
+        building_filter = Building.objects.filter(
+            pk=int(building_id), pk__in=request.building_ids
+        ).first()
+        if building_filter is not None:
+            invoices_qs = invoices_qs.filter(building=building_filter)
+    invoices_all = list(
+        invoices_qs.select_related("supplier", "building").prefetch_related("payments")
+    )
+    invoices_all.sort(
+        key=lambda invoice: (
+            invoice.due_on is None,
+            invoice.due_on or date.max,
+            invoice.pk,
+        )
+    )
+    show = request.GET.get("show") or "debt"
+    if show not in ("debt", "all"):
+        show = "debt"
+    invoices = (
+        [invoice for invoice in invoices_all if invoice.debt > 0]
+        if show == "debt"
+        else invoices_all
+    )
+    total_amount = sum((invoice.amount for invoice in invoices_all), ZERO)
+    total_paid = sum((invoice.paid_amount for invoice in invoices_all), ZERO)
+    total_debt = sum(
+        (invoice.debt for invoice in invoices_all if invoice.debt > 0), ZERO
+    )
+    total_overdue = sum(
+        (invoice.debt for invoice in invoices_all if invoice.is_overdue), ZERO
+    )
+    return render(
+        request,
+        "manage/payables.html",
+        {
+            "section": "payables",
+            "invoices": invoices,
+            "total_amount": total_amount,
+            "total_paid": total_paid,
+            "total_debt": total_debt,
+            "total_overdue": total_overdue,
+            "open_count": sum(1 for invoice in invoices_all if invoice.debt > 0),
+            "building_filter": building_filter,
+            "buildings": request.accessible_buildings.order_by("name"),
+            "show": show,
+        },
+    )
+
+
+def _payable_detail_context(invoice, payment_form=None):
+    if payment_form is None:
+        payment_form = SupplierPaymentForm(
+            initial={
+                "paid_on": timezone.localdate(),
+                "amount": invoice.debt if invoice.debt > 0 else "",
+            }
+        )
+    return {
+        "section": "payables",
+        "invoice": invoice,
+        "payments": list(invoice.payments.select_related("created_by")),
+        "payment_form": payment_form,
+    }
+
+
+@landlord_required
+def payable_detail(request, pk):
+    invoice = _supplier_invoice_for_request(request, pk)
+    return render(
+        request,
+        "manage/payable_detail.html",
+        _payable_detail_context(invoice),
+    )
+
+
+@landlord_required
+@owner_permission_required("finance")
+def payable_create(request):
+    form = SupplierInvoiceForm(
+        request.POST or None,
+        request.FILES or None,
+        owner=request.owner,
+        buildings=request.accessible_buildings,
+    )
+    if request.method == "POST" and form.is_valid():
+        invoice = form.save()
+        messages.success(request, "Счёт поставщика добавлен.")
+        return redirect("manage:payable_detail", pk=invoice.pk)
+    notice = ""
+    if not Supplier.objects.filter(owner=request.owner).exists():
+        notice = (
+            "Сначала добавьте поставщика: "
+            f'<a href="{reverse("manage:supplier_create")}">поставщики</a>.'
+        )
+    return _render_form(
+        request,
+        form,
+        title="Новый счёт поставщика",
+        subtitle="Подтверждающий документ, срок оплаты и сумма кредиторки",
+        section="payables",
+        back_url=reverse("manage:payables"),
+        notice=notice,
+    )
+
+
+@landlord_required
+@owner_permission_required("finance")
+def payable_edit(request, pk):
+    invoice = _supplier_invoice_for_request(request, pk)
+    form = SupplierInvoiceForm(
+        request.POST or None,
+        request.FILES or None,
+        instance=invoice,
+        owner=request.owner,
+        buildings=request.accessible_buildings,
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Счёт поставщика сохранён.")
+        return redirect("manage:payable_detail", pk=invoice.pk)
+    return _render_form(
+        request,
+        form,
+        title=f"Счёт: {invoice.title}",
+        subtitle=invoice.supplier.name,
+        section="payables",
+        back_url=reverse("manage:payable_detail", args=[invoice.pk]),
+    )
+
+
+@landlord_required
+@owner_permission_required("finance")
+@require_POST
+def payable_delete(request, pk):
+    invoice = _supplier_invoice_for_request(request, pk)
+    if invoice.file:
+        invoice.file.delete(save=False)
+    invoice.delete()
+    messages.success(request, "Счёт поставщика удалён.")
+    return redirect("manage:payables")
+
+
+@landlord_required
+@owner_permission_required("finance")
+@require_POST
+def payable_payment_create(request, pk):
+    invoice = _supplier_invoice_for_request(request, pk)
+    form = SupplierPaymentForm(request.POST)
+    if form.is_valid():
+        payment = form.save(commit=False)
+        payment.invoice = invoice
+        payment.created_by = request.user
+        payment.save()
+        messages.success(request, f"Оплата поставщику {payment.amount} ₽ внесена.")
+        return redirect("manage:payable_detail", pk=invoice.pk)
+    messages.error(request, "Проверьте дату и сумму оплаты.")
+    return render(
+        request,
+        "manage/payable_detail.html",
+        _payable_detail_context(invoice, payment_form=form),
+    )
+
+
+@landlord_required
+def suppliers(request):
+    supplier_list = list(
+        Supplier.objects.filter(owner=request.owner)
+        .annotate(invoice_count=Count("invoices"))
+        .order_by("name", "pk")
+    )
+    return render(
+        request,
+        "manage/suppliers.html",
+        {"section": "payables", "suppliers": supplier_list},
+    )
+
+
+@landlord_required
+@owner_permission_required("finance")
+def supplier_create(request):
+    form = SupplierForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        supplier = form.save(commit=False)
+        supplier.owner = request.owner
+        supplier.save()
+        messages.success(request, "Поставщик добавлен.")
+        return redirect("manage:suppliers")
+    return _render_form(
+        request,
+        form,
+        title="Новый поставщик",
+        subtitle="Поставщик ресурсов или услуг собственника",
+        section="payables",
+        back_url=reverse("manage:suppliers"),
+    )
+
+
+@landlord_required
+@owner_permission_required("finance")
+def supplier_edit(request, pk):
+    supplier = get_object_or_404(Supplier, pk=pk, owner=request.owner)
+    form = SupplierForm(request.POST or None, instance=supplier)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Поставщик сохранён.")
+        return redirect("manage:suppliers")
+    return _render_form(
+        request,
+        form,
+        title=f"Поставщик: {supplier.name}",
+        section="payables",
+        back_url=reverse("manage:suppliers"),
+    )
+
+
+@landlord_required
+@owner_permission_required("finance")
+@require_POST
+def supplier_delete(request, pk):
+    supplier = get_object_or_404(Supplier, pk=pk, owner=request.owner)
+    if supplier.invoices.exists():
+        messages.error(request, "Нельзя удалить поставщика, у которого есть счета.")
+        return redirect("manage:suppliers")
+    supplier.delete()
+    messages.success(request, "Поставщик удалён.")
+    return redirect("manage:suppliers")
+
+
+@landlord_required
+def taxes(request):
+    building_filter = None
+    building_id = request.GET.get("building") or ""
+    tax_qs = _tax_charge_scope(request)
+    if building_id.isdigit():
+        building_filter = Building.objects.filter(
+            pk=int(building_id), pk__in=request.building_ids
+        ).first()
+        if building_filter is not None:
+            tax_qs = tax_qs.filter(building=building_filter)
+    tax_list = list(
+        tax_qs.select_related("building", "land_plot").order_by("-period", "-pk")
+    )
+    total_amount = sum((tax.amount for tax in tax_list), ZERO)
+    total_paid = sum((tax.amount for tax in tax_list if tax.is_paid), ZERO)
+    total_due = sum((tax.amount for tax in tax_list if not tax.is_paid), ZERO)
+    total_overdue = sum(
+        (tax.amount for tax in tax_list if tax.is_overdue), ZERO
+    )
+    return render(
+        request,
+        "manage/taxes.html",
+        {
+            "section": "taxes",
+            "taxes": tax_list,
+            "total_amount": total_amount,
+            "total_paid": total_paid,
+            "total_due": total_due,
+            "total_overdue": total_overdue,
+            "building_filter": building_filter,
+            "buildings": request.accessible_buildings.order_by("name"),
+        },
+    )
+
+
+@landlord_required
+@owner_permission_required("finance")
+def tax_create(request):
+    form = TaxChargeForm(
+        request.POST or None,
+        request.FILES or None,
+        buildings=request.accessible_buildings,
+    )
+    if request.method == "POST" and form.is_valid():
+        tax = form.save(commit=False)
+        tax.owner = request.owner
+        tax.save()
+        messages.success(request, "Налоговое начисление добавлено.")
+        return redirect("manage:taxes")
+    return _render_form(
+        request,
+        form,
+        title="Новое налоговое начисление",
+        subtitle="Сумма вносится вручную из уведомления или расчёта",
+        section="taxes",
+        back_url=reverse("manage:taxes"),
+    )
+
+
+@landlord_required
+@owner_permission_required("finance")
+def tax_edit(request, pk):
+    tax = get_object_or_404(_tax_charge_scope(request), pk=pk)
+    form = TaxChargeForm(
+        request.POST or None,
+        request.FILES or None,
+        instance=tax,
+        buildings=request.accessible_buildings,
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Налоговое начисление сохранено.")
+        return redirect("manage:taxes")
+    return _render_form(
+        request,
+        form,
+        title=f"Налог: {tax.title}",
+        section="taxes",
+        back_url=reverse("manage:taxes"),
+    )
+
+
+@landlord_required
+@owner_permission_required("finance")
+@require_POST
+def tax_pay(request, pk):
+    tax = get_object_or_404(_tax_charge_scope(request), pk=pk)
+    if not tax.is_paid:
+        tax.paid_on = timezone.localdate()
+        tax.save(update_fields=["paid_on"])
+        messages.success(request, "Налог отмечен оплаченным.")
+    return redirect("manage:taxes")
+
+
+@landlord_required
+@owner_permission_required("finance")
+@require_POST
+def tax_delete(request, pk):
+    tax = get_object_or_404(_tax_charge_scope(request), pk=pk)
+    if tax.file:
+        tax.file.delete(save=False)
+    tax.delete()
+    messages.success(request, "Налоговое начисление удалено.")
+    return redirect("manage:taxes")
+
+
+def _report_filters(request):
+    building_filter = None
+    building_id = request.GET.get("building") or ""
+    if building_id.isdigit():
+        building_filter = Building.objects.filter(
+            pk=int(building_id), pk__in=request.building_ids
+        ).first()
+    today = timezone.localdate()
+    date_from = today.replace(day=1)
+    date_to = today
+    try:
+        if request.GET.get("date_from"):
+            date_from = datetime.strptime(
+                request.GET["date_from"], "%Y-%m-%d"
+            ).date()
+        if request.GET.get("date_to"):
+            date_to = datetime.strptime(request.GET["date_to"], "%Y-%m-%d").date()
+    except ValueError:
+        messages.warning(request, "Период указан неверно, показан текущий месяц.")
+        date_from = today.replace(day=1)
+        date_to = today
+    if date_from > date_to:
+        date_from, date_to = date_to, date_from
+    return {
+        "building_filter": building_filter,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+
+
+def _report_accruals_qs(request, filters):
+    qs = Accrual.objects.filter(
+        contract__premises__building_id__in=request.building_ids,
+        period__gte=month_start(filters["date_from"]),
+        period__lte=filters["date_to"],
+    )
+    if filters["building_filter"] is not None:
+        qs = qs.filter(contract__premises__building=filters["building_filter"])
+    return qs
+
+
+def _report_payments_qs(request, filters):
+    qs = Payment.objects.filter(
+        contract__premises__building_id__in=request.building_ids,
+        paid_on__gte=filters["date_from"],
+        paid_on__lte=filters["date_to"],
+    )
+    if filters["building_filter"] is not None:
+        qs = qs.filter(contract__premises__building=filters["building_filter"])
+    return qs
+
+
+def _csv_response(filename, header, rows):
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response.write("\ufeff")
+    writer = csv.writer(response, delimiter=";")
+    writer.writerow(header)
+    writer.writerows(rows)
+    return response
+
+
+@landlord_required
+def reports(request):
+    filters = _report_filters(request)
+    accruals_qs = _report_accruals_qs(request, filters)
+    payments_qs = _report_payments_qs(request, filters)
+    payables_qs = _supplier_invoice_scope(request).prefetch_related("payments")
+    taxes_qs = _tax_charge_scope(request)
+    if filters["building_filter"] is not None:
+        payables_qs = payables_qs.filter(building=filters["building_filter"])
+        taxes_qs = taxes_qs.filter(building=filters["building_filter"])
+    payables_list = list(payables_qs)
+    taxes_list = list(taxes_qs)
+    return render(
+        request,
+        "manage/reports.html",
+        {
+            "section": "reports",
+            **filters,
+            "buildings": request.accessible_buildings.order_by("name"),
+            "accruals_count": accruals_qs.count(),
+            "accruals_total": accruals_qs.aggregate(total=Sum("total_amount"))["total"]
+            or ZERO,
+            "payments_count": payments_qs.count(),
+            "payments_total": payments_qs.aggregate(total=Sum("amount"))["total"]
+            or ZERO,
+            "payables_count": len(payables_list),
+            "payables_debt": sum(
+                (invoice.debt for invoice in payables_list if invoice.debt > 0), ZERO
+            ),
+            "taxes_count": len(taxes_list),
+            "taxes_due": sum(
+                (tax.amount for tax in taxes_list if not tax.is_paid), ZERO
+            ),
+        },
+    )
+
+
+@landlord_required
+def report_accruals_csv(request):
+    filters = _report_filters(request)
+    accruals_qs = _report_accruals_qs(request, filters).select_related(
+        "contract__tenant", "contract__premises__building"
+    )
+    rows = [
+        [
+            accrual.period.strftime("%m.%Y"),
+            accrual.contract.number,
+            accrual.contract.tenant.display_name,
+            accrual.contract.premises.building.name,
+            accrual.contract.premises.number,
+            accrual.get_status_display(),
+            _csv_decimal(accrual.rent_amount),
+            _csv_decimal(accrual.equipment_amount),
+            _csv_decimal(accrual.utilities_amount),
+            _csv_decimal(accrual.total_amount),
+        ]
+        for accrual in accruals_qs
+    ]
+    return _csv_response(
+        f"accruals-{filters['date_from']:%Y-%m-%d}-{filters['date_to']:%Y-%m-%d}.csv",
+        [
+            "Период", "Договор", "Арендатор", "Здание", "Помещение", "Статус",
+            "Аренда", "Оборудование", "Коммунальные", "Итого",
+        ],
+        rows,
+    )
+
+
+@landlord_required
+def report_payments_csv(request):
+    filters = _report_filters(request)
+    payments_qs = _report_payments_qs(request, filters).select_related(
+        "contract__tenant", "contract__premises__building", "accrual"
+    )
+    rows = [
+        [
+            payment.paid_on.strftime("%d.%m.%Y"),
+            payment.contract.number,
+            payment.contract.tenant.display_name,
+            payment.contract.premises.building.name,
+            _csv_decimal(payment.amount),
+            payment.accrual.period.strftime("%m.%Y") if payment.accrual_id else "",
+            payment.purpose,
+        ]
+        for payment in payments_qs
+    ]
+    return _csv_response(
+        f"payments-{filters['date_from']:%Y-%m-%d}-{filters['date_to']:%Y-%m-%d}.csv",
+        ["Дата", "Договор", "Арендатор", "Здание", "Сумма", "Период начисления", "Назначение"],
+        rows,
+    )
+
+
+@landlord_required
+def report_payables_csv(request):
+    filters = _report_filters(request)
+    invoices_qs = _supplier_invoice_scope(request).select_related(
+        "supplier", "building"
+    ).prefetch_related("payments")
+    if filters["building_filter"] is not None:
+        invoices_qs = invoices_qs.filter(building=filters["building_filter"])
+    rows = [
+        [
+            invoice.supplier.name,
+            invoice.title,
+            invoice.number,
+            invoice.building.name if invoice.building else "",
+            invoice.period.strftime("%m.%Y") if invoice.period else "",
+            invoice.due_on.strftime("%d.%m.%Y") if invoice.due_on else "",
+            _csv_decimal(invoice.amount),
+            _csv_decimal(invoice.paid_amount),
+            _csv_decimal(invoice.debt),
+            "просрочен" if invoice.is_overdue else ("оплачен" if invoice.debt <= 0 else "к оплате"),
+        ]
+        for invoice in invoices_qs
+    ]
+    return _csv_response(
+        f"payables-{timezone.localdate():%Y-%m-%d}.csv",
+        [
+            "Поставщик", "Счёт", "Номер", "Здание", "Период", "Оплатить до",
+            "Сумма", "Оплачено", "Долг", "Статус",
+        ],
+        rows,
+    )
+
+
+@landlord_required
+def report_taxes_csv(request):
+    filters = _report_filters(request)
+    taxes_qs = _tax_charge_scope(request).select_related("building", "land_plot")
+    if filters["building_filter"] is not None:
+        taxes_qs = taxes_qs.filter(building=filters["building_filter"])
+    rows = [
+        [
+            tax.get_kind_display(),
+            tax.title,
+            tax.building.name if tax.building else "",
+            str(tax.land_plot) if tax.land_plot else "",
+            tax.period.strftime("%m.%Y"),
+            _csv_decimal(tax.amount),
+            tax.due_on.strftime("%d.%m.%Y") if tax.due_on else "",
+            tax.paid_on.strftime("%d.%m.%Y") if tax.paid_on else "",
+            "просрочен" if tax.is_overdue else ("оплачен" if tax.is_paid else "к уплате"),
+        ]
+        for tax in taxes_qs
+    ]
+    return _csv_response(
+        f"taxes-{timezone.localdate():%Y-%m-%d}.csv",
+        [
+            "Вид", "Налог", "Здание", "Участок", "Период", "Сумма",
+            "Срок уплаты", "Оплачено", "Статус",
+        ],
+        rows,
+    )
 
 
 @landlord_required

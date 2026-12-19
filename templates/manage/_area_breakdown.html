@@ -1,0 +1,36 @@
+{% load money %}
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Структура площадей</h2>
+    <span class="muted small">Всего по зданию: {{ building.total_area|money }} м²</span>
+  </div>
+  <table class="table">
+    <thead>
+      <tr><th>Категория</th><th class="num">Объектов</th><th class="num">Площадь</th></tr>
+    </thead>
+    <tbody>
+      {% for row in area_rows %}
+      <tr>
+        <td>{{ row.label }}</td>
+        <td class="num">{{ row.count }}</td>
+        <td class="num">{{ row.area|money }} м²</td>
+      </tr>
+      {% endfor %}
+      <tr>
+        <td><strong>Распределено по карточкам помещений</strong></td>
+        <td></td>
+        <td class="num"><strong>{{ areas_represented|money }} м²</strong></td>
+      </tr>
+      <tr>
+        <td>Не распределено по карточкам{% if areas_unallocated < 0 %} — проверьте площади{% endif %}</td>
+        <td></td>
+        <td class="num {% if areas_unallocated < 0 %}text-danger{% endif %}">{{ areas_unallocated|money }} м²</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="field-help">
+    Тип площади задаётся в помещении. Проходы, общие и технические помещения
+    не выбираются для новых договоров. Площадь, сдаваемая в аренду по паспорту:
+    {% if building.rentable_area %}{{ building.rentable_area|money }} м²{% else %}не указана{% endif %}.
+  </p>
+</section>

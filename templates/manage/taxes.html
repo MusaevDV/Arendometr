@@ -1,0 +1,92 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Налоги — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Налоги</h1>
+    <p class="muted">Ручные начисления по зданиям и земельным участкам, сроки и оплата</p>
+  </div>
+  <div class="quick-actions">
+    {% if owner_perms.finance %}<a class="btn btn-primary" href="{% url 'manage:tax_create' %}">Добавить налог</a>{% endif %}
+  </div>
+</div>
+
+<form method="get" class="filter-form">
+  <label class="field">
+    <span>Здание</span>
+    <select name="building">
+      <option value="">Все доступные здания</option>
+      {% for building in buildings %}
+        <option value="{{ building.pk }}"{% if building_filter and building_filter.pk == building.pk %} selected{% endif %}>{{ building.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button class="btn" type="submit">Показать</button>
+</form>
+
+<div class="stats">
+  <div class="stat"><span class="stat-label">Начислено налогов</span><span class="stat-value">{{ total_amount|money }} ₽</span></div>
+  <div class="stat"><span class="stat-label">Оплачено</span><span class="stat-value">{{ total_paid|money }} ₽</span></div>
+  <div class="stat {% if total_due > 0 %}stat-warn{% endif %}"><span class="stat-label">К уплате</span><span class="stat-value">{{ total_due|money }} ₽</span></div>
+  <div class="stat {% if total_overdue > 0 %}stat-warn{% endif %}"><span class="stat-label">Просрочено</span><span class="stat-value">{{ total_overdue|money }} ₽</span></div>
+</div>
+
+<section class="card table-card">
+  <div class="card-head-inline">
+    <h2 class="card-title">Налоговые начисления</h2>
+    <span class="muted small">Всего: {{ taxes|length }}</span>
+  </div>
+  {% if taxes %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Налог</th><th>Объект</th><th>Период</th><th>Срок уплаты</th>
+        <th class="num">Сумма</th><th>Статус</th><th>Документ</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for tax in taxes %}
+      <tr>
+        <td>
+          <strong>{{ tax.title }}</strong>
+          <div class="muted small">{{ tax.get_kind_display }}</div>
+        </td>
+        <td>
+          {% if tax.building %}{{ tax.building.name }}{% endif %}
+          {% if tax.land_plot %}<div class="muted small">{{ tax.land_plot }}</div>{% endif %}
+          {% if not tax.building and not tax.land_plot %}—{% endif %}
+        </td>
+        <td>{{ tax.period|date:"m.Y" }}</td>
+        <td>{{ tax.due_on|date:"d.m.Y"|default:"—" }}</td>
+        <td class="num">{{ tax.amount|money }} ₽</td>
+        <td>
+          {% if tax.is_paid %}<span class="badge badge-active">оплачен {{ tax.paid_on|date:"d.m.Y" }}</span>
+          {% elif tax.is_overdue %}<span class="badge badge-inactive">просрочен</span>
+          {% else %}<span class="badge">к уплате</span>{% endif %}
+        </td>
+        <td>{% if tax.file %}<a class="link" href="{{ tax.file.url }}" target="_blank" rel="noopener">Открыть</a>{% else %}—{% endif %}</td>
+        <td class="actions">
+          {% if owner_perms.finance %}
+            {% if not tax.is_paid %}
+            <form method="post" action="{% url 'manage:tax_pay' tax.pk %}" class="action-form">
+              {% csrf_token %}
+              <button class="btn btn-small" type="submit">Оплачено</button>
+            </form>
+            {% endif %}
+            <a class="btn btn-small" href="{% url 'manage:tax_edit' tax.pk %}">Изменить</a>
+            <form method="post" action="{% url 'manage:tax_delete' tax.pk %}" class="action-form" onsubmit="return confirm('Удалить налоговое начисление?');">
+              {% csrf_token %}
+              <button class="btn btn-small btn-danger" type="submit">Удалить</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <div class="empty">Налоговых начислений пока нет. Суммы вносятся вручную из уведомлений или расчётов.</div>
+  {% endif %}
+</section>
+{% endblock %}

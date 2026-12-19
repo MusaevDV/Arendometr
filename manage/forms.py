@@ -2,8 +2,16 @@
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
-from billing.models import Accrual, Payment
+from billing.models import (
+    Accrual,
+    Payment,
+    Supplier,
+    SupplierInvoice,
+    SupplierPayment,
+    TaxCharge,
+)
 from buildings.models import Building, BuildingDocument, LandPlot, Landlord, Premises
 from contracts.models import Contract, Tenant
 from equipment.models import ContractEquipment, Equipment
@@ -94,7 +102,7 @@ class PremisesForm(forms.ModelForm):
     class Meta:
         model = Premises
         fields = (
-            "building", "number", "name", "cadastral_number", "purpose",
+            "building", "number", "name", "area_kind", "cadastral_number", "purpose",
             "floor", "area", "is_active",
             "plan", "description",
         )
@@ -106,6 +114,15 @@ class PremisesForm(forms.ModelForm):
     def __init__(self, *args, buildings, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["building"].queryset = buildings.order_by("name")
+        self.fields["area_kind"].required = False
+
+    def clean_area_kind(self):
+        value = self.cleaned_data.get("area_kind")
+        if value:
+            return value
+        if self.instance.pk:
+            return self.instance.area_kind
+        return Premises.AreaKind.RENTABLE
 
 
 class TenantForm(forms.ModelForm):
@@ -148,7 +165,9 @@ class ContractForm(forms.ModelForm):
             "name"
         )
         self.fields["premises"].queryset = Premises.objects.filter(
-            building__in=buildings
+            Q(area_kind=Premises.AreaKind.RENTABLE)
+            | Q(pk=self.instance.premises_id if self.instance.premises_id else None),
+            building__in=buildings,
         ).select_related("building").order_by("building__name", "number")
 
 
@@ -295,3 +314,69 @@ class PaymentForm(forms.ModelForm):
                 {"accrual": "Начисление относится к другому договору."}
             )
         return cleaned
+
+
+class SupplierForm(forms.ModelForm):
+    class Meta:
+        model = Supplier
+        fields = ("name", "inn", "kpp", "phone", "email", "note")
+        widgets = {"note": forms.Textarea(attrs={"rows": 3})}
+
+
+class SupplierInvoiceForm(forms.ModelForm):
+    class Meta:
+        model = SupplierInvoice
+        fields = (
+            "supplier", "building", "title", "number", "period",
+            "issued_on", "due_on", "amount", "file", "note",
+        )
+        widgets = {
+            "period": DATE_WIDGET,
+            "issued_on": DATE_WIDGET,
+            "due_on": DATE_WIDGET,
+            "amount": MONEY_WIDGET,
+            "note": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, owner, buildings, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["supplier"].queryset = Supplier.objects.filter(
+            owner=owner
+        ).order_by("name")
+        self.fields["building"].queryset = buildings.order_by("name")
+        self.fields["building"].required = False
+
+
+class SupplierPaymentForm(forms.ModelForm):
+    class Meta:
+        model = SupplierPayment
+        fields = ("paid_on", "amount", "note")
+        widgets = {
+            "paid_on": DATE_WIDGET,
+            "amount": MONEY_WIDGET,
+        }
+
+
+class TaxChargeForm(forms.ModelForm):
+    class Meta:
+        model = TaxCharge
+        fields = (
+            "kind", "title", "building", "land_plot", "period",
+            "amount", "due_on", "paid_on", "file", "note",
+        )
+        widgets = {
+            "period": DATE_WIDGET,
+            "due_on": DATE_WIDGET,
+            "paid_on": DATE_WIDGET,
+            "amount": MONEY_WIDGET,
+            "note": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, buildings, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["building"].queryset = buildings.order_by("name")
+        self.fields["land_plot"].queryset = LandPlot.objects.filter(
+            building__in=buildings
+        ).select_related("building").order_by("building__name", "name", "pk")
+        self.fields["building"].required = False
+        self.fields["land_plot"].required = False

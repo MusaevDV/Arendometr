@@ -42,13 +42,14 @@
         <td><a class="link" href="{% url 'manage:building_detail' premise.building.pk %}">{{ premise.building.name }}</a></td>
         <td>
           {{ premise.number }}
+          {% if premise.area_kind != 'rentable' %}<span class="badge badge-inactive">{{ premise.get_area_kind_display }}</span>{% endif %}
           {% if premise.name %}<div>{{ premise.name }}</div>{% endif %}
           {% if premise.purpose %}<div class="muted small">{{ premise.purpose }}</div>{% endif %}
           {% if premise.cadastral_number %}<div class="muted small">кадастр. {{ premise.cadastral_number }}</div>{% endif %}
         </td>
         <td class="num">{{ premise.floor|default:"—" }}</td>
         <td class="num">{{ premise.area|money }} м²</td>
-        <td class="num">{{ premise.area_share_percent }}%</td>
+        <td class="num">{% if premise.area_kind == 'rentable' %}{{ premise.area_share_percent }}%{% else %}—{% endif %}</td>
         <td class="num">{{ premise.meters_count }}</td>
         <td>
           {% for contract in premise.active_contracts %}

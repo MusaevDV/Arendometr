@@ -1,0 +1,104 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Кредиторка — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Кредиторская задолженность</h1>
+    <p class="muted">Счета поставщиков, сроки оплаты и внесённые платежи</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn" href="{% url 'manage:suppliers' %}">Поставщики</a>
+    {% if owner_perms.finance %}<a class="btn btn-primary" href="{% url 'manage:payable_create' %}">Добавить счёт</a>{% endif %}
+  </div>
+</div>
+
+<form method="get" class="filter-form">
+  <label class="field">
+    <span>Здание</span>
+    <select name="building">
+      <option value="">Все доступные здания</option>
+      {% for building in buildings %}
+        <option value="{{ building.pk }}"{% if building_filter and building_filter.pk == building.pk %} selected{% endif %}>{{ building.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">
+    <span>Показывать</span>
+    <select name="show">
+      <option value="debt"{% if show == 'debt' %} selected{% endif %}>Только с долгом</option>
+      <option value="all"{% if show == 'all' %} selected{% endif %}>Все счета</option>
+    </select>
+  </label>
+  <button class="btn" type="submit">Показать</button>
+</form>
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat-label">Сумма счетов</span>
+    <span class="stat-value">{{ total_amount|money }} ₽</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Оплачено поставщикам</span>
+    <span class="stat-value">{{ total_paid|money }} ₽</span>
+  </div>
+  <div class="stat {% if total_debt > 0 %}stat-warn{% endif %}">
+    <span class="stat-label">Кредиторка</span>
+    <span class="stat-value">{{ total_debt|money }} ₽</span>
+    <span class="muted small">{{ open_count }} счетов к оплате</span>
+  </div>
+  <div class="stat {% if total_overdue > 0 %}stat-warn{% endif %}">
+    <span class="stat-label">Просрочено</span>
+    <span class="stat-value">{{ total_overdue|money }} ₽</span>
+  </div>
+</div>
+
+<section class="card table-card">
+  <div class="card-head-inline">
+    <h2 class="card-title">Счета поставщиков</h2>
+    <span class="muted small">Показано счетов: {{ invoices|length }}</span>
+  </div>
+  {% if invoices %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Счёт</th><th>Поставщик</th><th>Здание</th><th>Период</th>
+        <th>Оплатить до</th><th class="num">Сумма</th><th class="num">Оплачено</th>
+        <th class="num">Долг</th><th>Статус</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for invoice in invoices %}
+      <tr>
+        <td>
+          <a class="link" href="{% url 'manage:payable_detail' invoice.pk %}"><strong>{{ invoice.title }}</strong></a>
+          {% if invoice.number %}<div class="muted small">№ {{ invoice.number }}</div>{% endif %}
+        </td>
+        <td>{{ invoice.supplier.name }}</td>
+        <td>{% if invoice.building %}{{ invoice.building.name }}{% else %}—{% endif %}</td>
+        <td>{% if invoice.period %}{{ invoice.period|date:"m.Y" }}{% else %}—{% endif %}</td>
+        <td>{{ invoice.due_on|date:"d.m.Y"|default:"—" }}</td>
+        <td class="num">{{ invoice.amount|money }} ₽</td>
+        <td class="num">{{ invoice.paid_amount|money }} ₽</td>
+        <td class="num {% if invoice.debt > 0 %}text-danger{% endif %}"><strong>{{ invoice.debt|money }} ₽</strong></td>
+        <td>
+          {% if invoice.debt <= 0 %}<span class="badge badge-active">оплачен</span>
+          {% elif invoice.is_overdue %}<span class="badge badge-inactive">просрочен</span>
+          {% else %}<span class="badge">к оплате</span>{% endif %}
+        </td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:payable_detail' invoice.pk %}">Открыть</a>
+          {% if owner_perms.finance %}<a class="btn btn-small" href="{% url 'manage:payable_edit' invoice.pk %}">Изменить</a>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <div class="empty">
+      Счетов к оплате нет.
+      {% if owner_perms.finance %}<a class="link" href="{% url 'manage:payable_create' %}">Добавить счёт поставщика</a>{% endif %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

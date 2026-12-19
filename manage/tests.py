@@ -11,7 +11,15 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from accounts.models import OwnerMembership
-from billing.models import Accrual, AccrualLine, Payment
+from billing.models import (
+    Accrual,
+    AccrualLine,
+    Payment,
+    Supplier,
+    SupplierInvoice,
+    SupplierPayment,
+    TaxCharge,
+)
 from billing.receivables import contract_receivables
 from billing.services import build_accrual
 from buildings.models import Building, BuildingDocument, LandPlot, Landlord, Premises
@@ -307,6 +315,17 @@ class ManagePanelUrls:
             reverse("manage:payment_new"),
             reverse("manage:receivables"),
             reverse("manage:receivables_export"),
+            reverse("manage:payables"),
+            reverse("manage:payable_create"),
+            reverse("manage:suppliers"),
+            reverse("manage:supplier_create"),
+            reverse("manage:taxes"),
+            reverse("manage:tax_create"),
+            reverse("manage:reports"),
+            reverse("manage:report_accruals_csv"),
+            reverse("manage:report_payments_csv"),
+            reverse("manage:report_payables_csv"),
+            reverse("manage:report_taxes_csv"),
             reverse("manage:documents"),
             reverse("manage:landlords"),
             reverse("manage:landlord_edit", args=[self.landlord.pk]),
@@ -777,6 +796,57 @@ class BuildingPassportTests(ManageBase):
         self.assertEqual(premise.cadastral_number, "77:01:0001001:101")
         self.assertEqual(premise.purpose, "Офис")
 
+    def test_area_breakdown_includes_common_and_passage_areas(self):
+        Premises.objects.create(
+            building=self.building, number="О-1", name="Холл",
+            area=Decimal("100.00"), area_kind=Premises.AreaKind.COMMON,
+        )
+        Premises.objects.create(
+            building=self.building, number="П-1", name="Коридор",
+            area=Decimal("50.00"), area_kind=Premises.AreaKind.PASSAGE,
+        )
+        response = self.client.get(
+            reverse("manage:building_passport", args=[self.building.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Структура площадей")
+        self.assertContains(response, "Общее помещение")
+        self.assertContains(response, "Проход / коридор")
+        rows = {row["code"]: row for row in response.context["area_rows"]}
+        self.assertEqual(rows["common"]["area"], Decimal("100.00"))
+        self.assertEqual(rows["passage"]["area"], Decimal("50.00"))
+        self.assertEqual(rows["rentable"]["area"], Decimal("100.00"))
+        self.assertEqual(response.context["areas_represented"], Decimal("250.00"))
+        self.assertEqual(response.context["areas_unallocated"], Decimal("750.00"))
+
+    def test_contract_form_offers_only_rentable_premises(self):
+        common = Premises.objects.create(
+            building=self.building, number="О-1", name="Холл",
+            area=Decimal("100.00"), area_kind=Premises.AreaKind.COMMON,
+        )
+        response = self.client.get(reverse("manage:contract_create"))
+        queryset = response.context["form"].fields["premises"].queryset
+        self.assertIn(self.premises.pk, list(queryset.values_list("pk", flat=True)))
+        self.assertNotIn(common.pk, list(queryset.values_list("pk", flat=True)))
+
+    def test_cannot_make_occupied_premise_common(self):
+        response = self.client.post(
+            reverse("manage:premise_edit", args=[self.premises.pk]),
+            {
+                "building": self.building.pk,
+                "number": "101",
+                "area_kind": "common",
+                "floor": "1",
+                "area": "100.00",
+                "is_active": "on",
+                "description": "",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "по нему есть действующий договор")
+        self.premises.refresh_from_db()
+        self.assertEqual(self.premises.area_kind, Premises.AreaKind.RENTABLE)
+
 
 class TenantPanelTests(ManageBase):
     def setUp(self):
@@ -1068,6 +1138,164 @@ class ReceivablesTests(ManageBase):
         self.assertIn("Арендатор", body)
         self.assertIn("Петров", body)
         self.assertIn("75000,00", body)
+
+
+class PayablesTests(ManageBase):
+    def setUp(self):
+        self.client.force_login(self.landlord_user)
+
+    def test_supplier_invoice_and_payment_flow(self):
+        response = self.client.post(
+            reverse("manage:supplier_create"),
+            {"name": "АО Энергосбыт", "inn": "7700000111", "note": ""},
+        )
+        self.assertEqual(response.status_code, 302)
+        supplier = Supplier.objects.get(name="АО Энергосбыт")
+        self.assertEqual(supplier.owner, self.landlord)
+
+        response = self.client.post(
+            reverse("manage:payable_create"),
+            {
+                "supplier": supplier.pk,
+                "building": self.building.pk,
+                "title": "Электроэнергия за ноябрь",
+                "number": "СЧ-100",
+                "period": "2026-11-01",
+                "issued_on": "2026-11-30",
+                "due_on": "2026-12-15",
+                "amount": "50000.00",
+                "note": "",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        invoice = SupplierInvoice.objects.get(title="Электроэнергия за ноябрь")
+        self.assertEqual(invoice.supplier, supplier)
+        self.assertEqual(invoice.building, self.building)
+        self.assertEqual(invoice.debt, Decimal("50000.00"))
+        detail = self.client.get(
+            reverse("manage:payable_detail", args=[invoice.pk])
+        )
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, "Электроэнергия за ноябрь")
+        self.assertContains(detail, "АО Энергосбыт")
+
+        response = self.client.post(
+            reverse("manage:payable_payment_create", args=[invoice.pk]),
+            {"paid_on": "2026-12-01", "amount": "20000.00", "note": "Часть"},
+        )
+        self.assertEqual(response.status_code, 302)
+        payment = SupplierPayment.objects.get(invoice=invoice)
+        self.assertEqual(payment.created_by, self.landlord_user)
+        invoice = SupplierInvoice.objects.get(pk=invoice.pk)
+        self.assertEqual(invoice.paid_amount, Decimal("20000.00"))
+        self.assertEqual(invoice.debt, Decimal("30000.00"))
+        response = self.client.get(reverse("manage:payables"), {"show": "all"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Электроэнергия за ноябрь")
+        self.assertEqual(response.context["total_debt"], Decimal("30000.00"))
+
+    def test_payables_actions_require_finance_permission(self):
+        User = get_user_model()
+        manager = User.objects.create_user(
+            username="payables_reader", password="pass12345",
+            role=User.Role.LANDLORD,
+        )
+        membership = OwnerMembership.objects.create(
+            user=manager, owner=self.landlord, role=OwnerMembership.Role.MANAGER,
+            permissions=["properties"],
+        )
+        membership.buildings.set([self.building])
+        self.client.force_login(manager)
+        self.assertEqual(
+            self.client.get(reverse("manage:payables")).status_code, 200
+        )
+        self.assertEqual(
+            self.client.get(reverse("manage:payable_create")).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get(reverse("manage:supplier_create")).status_code, 403
+        )
+
+
+class TaxesTests(ManageBase):
+    def setUp(self):
+        self.client.force_login(self.landlord_user)
+
+    def test_tax_charge_create_and_mark_paid(self):
+        response = self.client.post(
+            reverse("manage:tax_create"),
+            {
+                "kind": "property",
+                "title": "Налог на имущество за 2026",
+                "building": self.building.pk,
+                "land_plot": "",
+                "period": "2026-11-01",
+                "amount": "12000.00",
+                "due_on": "2026-12-15",
+                "paid_on": "",
+                "note": "",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        tax = TaxCharge.objects.get(title="Налог на имущество за 2026")
+        self.assertEqual(tax.owner, self.landlord)
+        self.assertEqual(tax.building, self.building)
+        self.assertFalse(tax.is_paid)
+
+        response = self.client.post(reverse("manage:tax_pay", args=[tax.pk]))
+        self.assertEqual(response.status_code, 302)
+        tax.refresh_from_db()
+        self.assertTrue(tax.is_paid)
+        self.assertIsNotNone(tax.paid_on)
+        page = self.client.get(reverse("manage:taxes"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Налог на имущество за 2026")
+
+
+class ReportsTests(ManageBase):
+    def setUp(self):
+        self.client.force_login(self.landlord_user)
+
+    def test_reports_page_and_csv_exports(self):
+        build_accrual(self.contract, PERIOD)
+        Payment.objects.create(
+            contract=self.contract, paid_on=date(2026, 11, 15),
+            amount=Decimal("1000.00"), purpose="Аванс",
+        )
+        supplier = Supplier.objects.create(
+            owner=self.landlord, name="АО Энергосбыт"
+        )
+        SupplierInvoice.objects.create(
+            supplier=supplier, building=self.building, title="Счёт за свет",
+            period=PERIOD, due_on=date(2026, 11, 30), amount=Decimal("5000.00"),
+        )
+        TaxCharge.objects.create(
+            owner=self.landlord, building=self.building,
+            kind=TaxCharge.Kind.PROPERTY, title="Налог на имущество",
+            period=PERIOD, amount=Decimal("700.00"),
+        )
+        filters = {"date_from": "2026-11-01", "date_to": "2026-11-30"}
+        response = self.client.get(reverse("manage:reports"), filters)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Отчёты и выгрузки")
+        self.assertEqual(response.context["accruals_count"], 1)
+        self.assertEqual(response.context["payments_count"], 1)
+        self.assertEqual(response.context["payables_count"], 1)
+        self.assertEqual(response.context["taxes_count"], 1)
+        self.assertEqual(response.context["accruals_total"], Decimal("100000.00"))
+        self.assertEqual(response.context["payments_total"], Decimal("1000.00"))
+
+        accruals = self.client.get(reverse("manage:report_accruals_csv"), filters)
+        self.assertEqual(accruals["Content-Type"], "text/csv; charset=utf-8")
+        accruals_body = accruals.content.decode("utf-8-sig")
+        self.assertIn("100000,00", accruals_body)
+        self.assertIn("Петров", accruals_body)
+        payments = self.client.get(reverse("manage:report_payments_csv"), filters)
+        self.assertIn("1000,00", payments.content.decode("utf-8-sig"))
+        payables = self.client.get(reverse("manage:report_payables_csv"), filters)
+        self.assertIn("АО Энергосбыт", payables.content.decode("utf-8-sig"))
+        taxes = self.client.get(reverse("manage:report_taxes_csv"), filters)
+        self.assertIn("Налог на имущество", taxes.content.decode("utf-8-sig"))
 
 
 class TeamPanelTests(ManageBase):
@@ -1367,3 +1595,37 @@ class OwnerIsolationTests(ManageBase):
             {"as_of": "2026-11-30", "show": "all"},
         )
         self.assertNotIn(self.other_tenant.name, export.content.decode("utf-8-sig"))
+        report = self.client.get(
+            reverse("manage:report_accruals_csv"),
+            {"date_from": "2026-11-01", "date_to": "2026-11-30"},
+        )
+        self.assertNotIn(self.other_tenant.name, report.content.decode("utf-8-sig"))
+
+    def test_payables_and_taxes_are_limited_to_owner(self):
+        other_supplier = Supplier.objects.create(
+            owner=self.other_owner, name="Чужой поставщик"
+        )
+        other_invoice = SupplierInvoice.objects.create(
+            supplier=other_supplier, building=self.other_building,
+            title="Чужой счёт", amount=Decimal("100.00"),
+        )
+        other_tax = TaxCharge.objects.create(
+            owner=self.other_owner, building=self.other_building,
+            kind=TaxCharge.Kind.PROPERTY, title="Чужой налог",
+            period=PERIOD, amount=Decimal("50.00"),
+        )
+        payables = self.client.get(reverse("manage:payables"), {"show": "all"})
+        self.assertNotContains(payables, "Чужой счёт")
+        self.assertNotContains(payables, "Чужой поставщик")
+        self.assertEqual(
+            self.client.get(
+                reverse("manage:payable_detail", args=[other_invoice.pk])
+            ).status_code,
+            404,
+        )
+        taxes = self.client.get(reverse("manage:taxes"))
+        self.assertNotContains(taxes, "Чужой налог")
+        self.assertEqual(
+            self.client.get(reverse("manage:tax_edit", args=[other_tax.pk])).status_code,
+            404,
+        )

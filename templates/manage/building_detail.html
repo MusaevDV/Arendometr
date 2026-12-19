@@ -115,13 +115,14 @@
       <tr>
         <td>
           <strong>{{ premise.number }}</strong>
+          {% if premise.area_kind != 'rentable' %}<span class="badge badge-inactive">{{ premise.get_area_kind_display }}</span>{% endif %}
           {% if premise.name %}<div>{{ premise.name }}</div>{% endif %}
           {% if premise.purpose %}<div class="muted small">{{ premise.purpose }}</div>{% endif %}
           {% if premise.cadastral_number %}<div class="muted small">кадастр. {{ premise.cadastral_number }}</div>{% endif %}
         </td>
         <td class="num">{{ premise.floor|default:"—" }}</td>
         <td class="num">{{ premise.area|money }} м²</td>
-        <td class="num">{{ premise.area_share_percent }}%</td>
+        <td class="num">{% if premise.area_kind == 'rentable' %}{{ premise.area_share_percent }}%{% else %}—{% endif %}</td>
         <td class="num">
           {{ premise.meters_count }}
           {% for meter in premise.meters.all %}
@@ -152,6 +153,8 @@
     <p class="empty">В здании ещё нет помещений.</p>
   {% endif %}
 </section>
+
+{% include "manage/_area_breakdown.html" %}
 
 <section class="card table-card" style="margin-top:16px">
   <div class="card-head-inline">

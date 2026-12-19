@@ -39,7 +39,7 @@ class Building(models.Model):
 
     class ShareBase(models.TextChoices):
         TOTAL_AREA = "total_area", "Общая площадь здания"
-        RENTABLE_AREA = "rentable_area", "Площадь сдачи"
+        RENTABLE_AREA = "rentable_area", "Площадь, сдаваемая в аренду"
 
     landlord = models.ForeignKey(
         Landlord,
@@ -58,7 +58,7 @@ class Building(models.Model):
         validators=[MinValueValidator(Decimal("0.01"))],
     )
     rentable_area = models.DecimalField(
-        "Площадь сдачи, м²",
+        "Площадь, сдаваемая в аренду, м²",
         max_digits=12,
         decimal_places=2,
         null=True,
@@ -131,6 +131,13 @@ class Building(models.Model):
 class Premises(models.Model):
     """Помещение внутри здания."""
 
+    class AreaKind(models.TextChoices):
+        RENTABLE = "rentable", "Сдаваемое в аренду"
+        COMMON = "common", "Общее помещение"
+        PASSAGE = "passage", "Проход / коридор"
+        TECHNICAL = "technical", "Техническое помещение"
+        OTHER = "other", "Прочее"
+
     building = models.ForeignKey(
         Building, verbose_name="Здание", on_delete=models.CASCADE, related_name="premises"
     )
@@ -140,6 +147,13 @@ class Premises(models.Model):
         "Кадастровый номер помещения", max_length=64, blank=True
     )
     purpose = models.CharField("Назначение", max_length=255, blank=True)
+    area_kind = models.CharField(
+        "Тип площади",
+        max_length=20,
+        choices=AreaKind.choices,
+        default=AreaKind.RENTABLE,
+        help_text="Проходы, общие и технические помещения не выбираются для договоров",
+    )
     floor = models.IntegerField("Этаж", null=True, blank=True)
     area = models.DecimalField(
         "Площадь, м²",
@@ -164,6 +178,17 @@ class Premises(models.Model):
         if self.name:
             label += f" «{self.name}»"
         return label
+
+    def clean(self):
+        if (
+            self.pk
+            and self.area_kind != self.AreaKind.RENTABLE
+            and self.contracts.filter(status="active").exists()
+        ):
+            raise ValidationError(
+                "Нельзя сделать помещение общим, проходом или техническим: "
+                "по нему есть действующий договор."
+            )
 
     @property
     def area_share_ratio(self) -> Decimal:

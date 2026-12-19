@@ -1,0 +1,46 @@
+{% extends "manage/base.html" %}
+{% block title %}Поставщики — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="link muted back-link" href="{% url 'manage:payables' %}">← Кредиторка</a>
+    <h1>Поставщики</h1>
+    <p class="muted">Ресурсоснабжающие организации и другие кредиторы собственника</p>
+  </div>
+  <div class="quick-actions">
+    {% if owner_perms.finance %}<a class="btn btn-primary" href="{% url 'manage:supplier_create' %}">Новый поставщик</a>{% endif %}
+  </div>
+</div>
+
+<section class="card table-card">
+  {% if suppliers %}
+  <table class="table">
+    <thead>
+      <tr><th>Поставщик</th><th>ИНН</th><th>Телефон</th><th>E-mail</th><th class="num">Счетов</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for supplier in suppliers %}
+      <tr>
+        <td><strong>{{ supplier.name }}</strong>{% if supplier.note %}<div class="muted small">{{ supplier.note }}</div>{% endif %}</td>
+        <td>{{ supplier.inn|default:"—" }}</td>
+        <td>{{ supplier.phone|default:"—" }}</td>
+        <td>{{ supplier.email|default:"—" }}</td>
+        <td class="num">{{ supplier.invoice_count }}</td>
+        <td class="actions">
+          {% if owner_perms.finance %}
+            <a class="btn btn-small" href="{% url 'manage:supplier_edit' supplier.pk %}">Изменить</a>
+            <form method="post" action="{% url 'manage:supplier_delete' supplier.pk %}" class="action-form" onsubmit="return confirm('Удалить поставщика?');">
+              {% csrf_token %}
+              <button class="btn btn-small btn-danger" type="submit">Удалить</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <div class="empty">Поставщики не заведены. Добавьте поставщика, чтобы вносить его счета в кредиторку.</div>
+  {% endif %}
+</section>
+{% endblock %}

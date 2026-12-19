@@ -30,7 +30,10 @@
       <a href="{% url 'manage:accruals' %}" class="{% if section == 'accruals' %}active{% endif %}">Начисления</a>
       <a href="{% url 'manage:payments' %}" class="{% if section == 'payments' %}active{% endif %}">Оплаты</a>
       <a href="{% url 'manage:receivables' %}" class="{% if section == 'receivables' %}active{% endif %}">Дебиторка</a>
+      <a href="{% url 'manage:payables' %}" class="{% if section == 'payables' %}active{% endif %}">Кредиторка</a>
+      <a href="{% url 'manage:taxes' %}" class="{% if section == 'taxes' %}active{% endif %}">Налоги</a>
       <a href="{% url 'manage:documents' %}" class="{% if section == 'documents' %}active{% endif %}">Документы</a>
+      <a href="{% url 'manage:reports' %}" class="{% if section == 'reports' %}active{% endif %}">Отчёты</a>
       <div class="nav-group">Настройки</div>
       {% if owner_perms.organization %}<a href="{% url 'manage:landlords' %}" class="{% if section == 'landlords' %}active{% endif %}">Реквизиты</a>{% endif %}
       {% if is_owner %}<a href="{% url 'manage:team' %}" class="{% if section == 'team' %}active{% endif %}">Команда</a>{% endif %}

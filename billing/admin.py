@@ -2,7 +2,15 @@ from django.contrib import admin, messages
 
 from documents.services import build_documents
 
-from .models import Accrual, AccrualLine, Payment
+from .models import (
+    Accrual,
+    AccrualLine,
+    Payment,
+    Supplier,
+    SupplierInvoice,
+    SupplierPayment,
+    TaxCharge,
+)
 from .services import add_rent_line, build_accrual
 
 
@@ -118,3 +126,46 @@ class PaymentAdmin(admin.ModelAdmin):
     search_fields = ("contract__number", "contract__tenant__name", "purpose")
     autocomplete_fields = ("contract", "accrual")
     date_hierarchy = "paid_on"
+
+
+class SupplierPaymentInline(admin.TabularInline):
+    model = SupplierPayment
+    extra = 0
+    fields = ("paid_on", "amount", "note", "created_by")
+    readonly_fields = ("created_by",)
+
+
+@admin.register(Supplier)
+class SupplierAdmin(admin.ModelAdmin):
+    list_display = ("name", "owner", "inn", "phone", "email")
+    list_filter = ("owner",)
+    search_fields = ("name", "inn", "email")
+    autocomplete_fields = ("owner",)
+
+
+@admin.register(SupplierInvoice)
+class SupplierInvoiceAdmin(admin.ModelAdmin):
+    list_display = ("supplier", "title", "building", "period", "due_on", "amount")
+    list_filter = ("supplier__owner", "building")
+    search_fields = ("supplier__name", "title", "number")
+    autocomplete_fields = ("supplier", "building")
+    inlines = [SupplierPaymentInline]
+    fields = (
+        "supplier", "building", "title", "number", "period", "issued_on",
+        "due_on", "amount", "file", "note",
+    )
+
+
+@admin.register(TaxCharge)
+class TaxChargeAdmin(admin.ModelAdmin):
+    list_display = (
+        "title", "owner", "kind", "building", "land_plot", "period",
+        "amount", "due_on", "paid_on",
+    )
+    list_filter = ("owner", "kind", "building")
+    search_fields = ("title", "note")
+    autocomplete_fields = ("owner", "building", "land_plot")
+    fields = (
+        "owner", "kind", "title", "building", "land_plot",
+        "period", "amount", "due_on", "paid_on", "file", "note",
+    )

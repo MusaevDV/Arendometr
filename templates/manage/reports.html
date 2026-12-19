@@ -1,0 +1,70 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Отчёты и выгрузки — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Отчёты и выгрузки</h1>
+    <p class="muted">CSV для Excel: начисления, оплаты, дебиторка, кредиторка и налоги</p>
+  </div>
+</div>
+
+<form method="get" class="filter-form">
+  <label class="field">
+    <span>Здание</span>
+    <select name="building">
+      <option value="">Все доступные здания</option>
+      {% for building in buildings %}
+        <option value="{{ building.pk }}"{% if building_filter and building_filter.pk == building.pk %} selected{% endif %}>{{ building.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">
+    <span>С</span>
+    <input type="date" name="date_from" value="{{ date_from|date:'Y-m-d' }}">
+  </label>
+  <label class="field">
+    <span>По</span>
+    <input type="date" name="date_to" value="{{ date_to|date:'Y-m-d' }}">
+  </label>
+  <button class="btn" type="submit">Показать</button>
+</form>
+<p class="field-help">
+  Период применяется к начислениям и оплатам. Дебиторка выгружается на дату «По»,
+  кредиторка и налоги — по их текущему состоянию.
+</p>
+
+<div class="grid grid-2" style="margin-top:16px">
+  <section class="card">
+    <h2 class="card-title">Начисления</h2>
+    <p class="muted small">{{ date_from|date:"d.m.Y" }} — {{ date_to|date:"d.m.Y" }}</p>
+    <p><strong>{{ accruals_count }}</strong> начислений на <strong>{{ accruals_total|money }} ₽</strong></p>
+    <a class="btn" href="{% url 'manage:report_accruals_csv' %}?{{ request.GET.urlencode }}">Скачать CSV</a>
+  </section>
+  <section class="card">
+    <h2 class="card-title">Оплаты</h2>
+    <p class="muted small">{{ date_from|date:"d.m.Y" }} — {{ date_to|date:"d.m.Y" }}</p>
+    <p><strong>{{ payments_count }}</strong> платежей на <strong>{{ payments_total|money }} ₽</strong></p>
+    <a class="btn" href="{% url 'manage:report_payments_csv' %}?{{ request.GET.urlencode }}">Скачать CSV</a>
+  </section>
+  <section class="card">
+    <h2 class="card-title">Дебиторка</h2>
+    <p class="muted small">Реестр на {{ date_to|date:"d.m.Y" }} с зачётом оплат</p>
+    <p>Просрочка, возраст долга и авансы в реестре.</p>
+    <a class="btn" href="{% url 'manage:receivables' %}?as_of={{ date_to|date:'Y-m-d' }}&building={{ building_filter.pk|default:'' }}">Открыть реестр</a>
+    <a class="btn" href="{% url 'manage:receivables_export' %}?as_of={{ date_to|date:'Y-m-d' }}&building={{ building_filter.pk|default:'' }}&show=all">Скачать CSV</a>
+  </section>
+  <section class="card">
+    <h2 class="card-title">Кредиторка</h2>
+    <p class="muted small">{{ payables_count }} счетов, долг {{ payables_debt|money }} ₽</p>
+    <a class="btn" href="{% url 'manage:payables' %}">Открыть реестр</a>
+    <a class="btn" href="{% url 'manage:report_payables_csv' %}?{{ request.GET.urlencode }}">Скачать CSV</a>
+  </section>
+  <section class="card">
+    <h2 class="card-title">Налоги</h2>
+    <p class="muted small">{{ taxes_count }} начислений, к уплате {{ taxes_due|money }} ₽</p>
+    <a class="btn" href="{% url 'manage:taxes' %}">Открыть реестр</a>
+    <a class="btn" href="{% url 'manage:report_taxes_csv' %}?{{ request.GET.urlencode }}">Скачать CSV</a>
+  </section>
+</div>
+{% endblock %}

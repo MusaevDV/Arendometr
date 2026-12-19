@@ -62,16 +62,17 @@ class BuildingAdmin(admin.ModelAdmin):
 @admin.register(Premises)
 class PremisesAdmin(admin.ModelAdmin):
     list_display = (
-        "number", "name", "building", "floor", "area", "share_percent", "is_active",
+        "number", "name", "building", "area_kind", "floor", "area",
+        "share_percent", "is_active",
     )
-    list_filter = ("building", "is_active")
+    list_filter = ("building", "area_kind", "is_active")
     search_fields = ("number", "building__name")
     readonly_fields = ("share_percent_display", "plan_preview")
     fieldsets = (
         (None, {
             "fields": (
                 "building", "number", "name", "cadastral_number", "purpose",
-                "floor", "area", "is_active",
+                "area_kind", "floor", "area", "is_active",
             )
         }),
         ("План", {"fields": ("plan", "plan_preview")}),

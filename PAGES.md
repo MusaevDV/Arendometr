@@ -112,6 +112,24 @@
 │   └── /manage/payments/new/          Внести оплату
 ├── /manage/receivables/       Реестр дебиторки: сроки, просрочка, возраст долга
 │   └── /manage/receivables/export.csv  Экспорт CSV с текущими фильтрами
+├── /manage/payables/          Кредиторка: счета поставщиков и оплаты
+│   ├── /manage/payables/new/
+│   ├── /manage/payables/<id>/
+│   ├── /manage/payables/<id>/edit/
+│   ├── /manage/payables/<id>/payments/   POST: внести оплату
+│   └── /manage/payables/<id>/delete/     POST
+├── /manage/suppliers/         Поставщики
+│   ├── /manage/suppliers/new/
+│   └── /manage/suppliers/<id>/edit/
+├── /manage/taxes/             Ручные налоговые начисления
+│   ├── /manage/taxes/new/
+│   ├── /manage/taxes/<id>/edit/
+│   └── /manage/taxes/<id>/pay/           POST: отметить оплаченным
+├── /manage/reports/           Отчёты и CSV-выгрузки
+│   ├── /manage/reports/accruals.csv
+│   ├── /manage/reports/payments.csv
+│   ├── /manage/reports/payables.csv
+│   └── /manage/reports/taxes.csv
 └── /manage/documents/         Закрывающие документы (список, открыть)
 ```
 
@@ -226,6 +244,23 @@ Django-админка остаётся расширенным справочни
 | 59 | Удаление документа | `/manage/buildings/<id>/documents/<id>/delete/` | `manage:building_document_delete` | POST |
 | 60 | Дебиторка | `/manage/receivables/` | `manage:receivables` | реестр долгов на дату, возраст, фильтры |
 | 61 | Экспорт дебиторки | `/manage/receivables/export.csv` | `manage:receivables_export` | CSV с учётом фильтров |
+| 62 | Кредиторка | `/manage/payables/` | `manage:payables` | счета поставщиков, долг и просрочка |
+| 63 | Новый счёт поставщика | `/manage/payables/new/` | `manage:payable_create` | поставщик, здание, сумма, срок, файл |
+| 64 | Карточка счёта | `/manage/payables/<id>/` | `manage:payable_detail` | реквизиты и оплаты поставщику |
+| 65 | Изменение счёта | `/manage/payables/<id>/edit/` | `manage:payable_edit` | — |
+| 66 | Оплата счёта | `/manage/payables/<id>/payments/` | `manage:payable_payment_create` | POST: частичная оплата |
+| 67 | Поставщики | `/manage/suppliers/` | `manage:suppliers` | список и счета поставщиков |
+| 68 | Новый поставщик | `/manage/suppliers/new/` | `manage:supplier_create` | — |
+| 69 | Изменение поставщика | `/manage/suppliers/<id>/edit/` | `manage:supplier_edit` | — |
+| 70 | Налоги | `/manage/taxes/` | `manage:taxes` | ручные начисления и сроки |
+| 71 | Новый налог | `/manage/taxes/new/` | `manage:tax_create` | вид, объект, период, сумма |
+| 72 | Изменение налога | `/manage/taxes/<id>/edit/` | `manage:tax_edit` | — |
+| 73 | Отметить налог оплаченным | `/manage/taxes/<id>/pay/` | `manage:tax_pay` | POST |
+| 74 | Отчёты и выгрузки | `/manage/reports/` | `manage:reports` | сводка и CSV-ссылки |
+| 75 | CSV начислений | `/manage/reports/accruals.csv` | `manage:report_accruals_csv` | за период и по зданию |
+| 76 | CSV оплат | `/manage/reports/payments.csv` | `manage:report_payments_csv` | за период и по зданию |
+| 77 | CSV кредиторки | `/manage/reports/payables.csv` | `manage:report_payables_csv` | по зданию |
+| 78 | CSV налогов | `/manage/reports/taxes.csv` | `manage:report_taxes_csv` | по зданию |
 
 ## Права доступа
 
@@ -249,6 +284,9 @@ membership — 403. Роль `User.role=landlord` без membership доступ
 контура все права; у manager по умолчанию все кроме `organization`, у accountant —
 `metering` и `finance`, у viewer прав на запись нет. Управление командой —
 только у владельца контура. Чужой контур и чужие здания отдают 404.
+Финансовые реестры (дебиторка, кредиторка, налоги) читаются сотрудниками
+в пределах доступных зданий; создание, изменение и оплата требуют права
+`finance`.
 
 ## Соглашения по именам
 

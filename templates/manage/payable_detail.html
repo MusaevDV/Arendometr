@@ -1,0 +1,82 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}{{ invoice.title }} — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="link muted back-link" href="{% url 'manage:payables' %}">← Кредиторка</a>
+    <h1>{{ invoice.title }}</h1>
+    <p class="muted">{{ invoice.supplier.name }}{% if invoice.building %} · {{ invoice.building.name }}{% endif %}</p>
+  </div>
+  <div class="quick-actions">
+    {% if invoice.file %}<a class="btn" href="{{ invoice.file.url }}" target="_blank" rel="noopener">Открыть счёт</a>{% endif %}
+    {% if owner_perms.finance %}
+      <a class="btn" href="{% url 'manage:payable_edit' invoice.pk %}">Изменить</a>
+      <form method="post" action="{% url 'manage:payable_delete' invoice.pk %}" class="action-form" onsubmit="return confirm('Удалить счёт поставщика и его оплаты?');">
+        {% csrf_token %}
+        <button class="btn btn-danger" type="submit">Удалить</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><span class="stat-label">Сумма счёта</span><span class="stat-value">{{ invoice.amount|money }} ₽</span></div>
+  <div class="stat"><span class="stat-label">Оплачено</span><span class="stat-value">{{ invoice.paid_amount|money }} ₽</span></div>
+  <div class="stat {% if invoice.debt > 0 %}stat-warn{% endif %}"><span class="stat-label">К оплате</span><span class="stat-value">{{ invoice.debt|money }} ₽</span></div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <h2 class="card-title">Реквизиты счёта</h2>
+    <dl class="facts facts-vertical">
+      <div><dt>Поставщик</dt><dd>{% if owner_perms.finance %}<a class="link" href="{% url 'manage:supplier_edit' invoice.supplier.pk %}">{{ invoice.supplier.name }}</a>{% else %}{{ invoice.supplier.name }}{% endif %}</dd></div>
+      <div><dt>Здание</dt><dd>{% if invoice.building %}{{ invoice.building.name }}{% else %}—{% endif %}</dd></div>
+      <div><dt>Номер счёта</dt><dd>{{ invoice.number|default:"—" }}</dd></div>
+      <div><dt>Период</dt><dd>{% if invoice.period %}{{ invoice.period|date:"m.Y" }}{% else %}—{% endif %}</dd></div>
+      <div><dt>Дата счёта</dt><dd>{{ invoice.issued_on|date:"d.m.Y"|default:"—" }}</dd></div>
+      <div><dt>Оплатить до</dt><dd>{{ invoice.due_on|date:"d.m.Y"|default:"—" }}</dd></div>
+      {% if invoice.note %}<div><dt>Примечание</dt><dd>{{ invoice.note }}</dd></div>{% endif %}
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Оплаты поставщику</h2>
+    {% if payments %}
+    <table class="table">
+      <thead><tr><th>Дата</th><th class="num">Сумма</th><th>Примечание</th></tr></thead>
+      <tbody>
+        {% for payment in payments %}
+        <tr>
+          <td>{{ payment.paid_on|date:"d.m.Y" }}</td>
+          <td class="num">{{ payment.amount|money }} ₽</td>
+          <td>{{ payment.note|default:"—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p class="muted">Оплат по счёту ещё не было.</p>
+    {% endif %}
+
+    {% if owner_perms.finance %}
+    <form method="post" action="{% url 'manage:payable_payment_create' invoice.pk %}" class="inline-form" style="margin-top:14px">
+      {% csrf_token %}
+      <label class="field">
+        <span>Дата</span>
+        {{ payment_form.paid_on }}
+      </label>
+      <label class="field">
+        <span>Сумма, ₽</span>
+        {{ payment_form.amount }}
+      </label>
+      <label class="field grow">
+        <span>Примечание</span>
+        {{ payment_form.note }}
+      </label>
+      <button class="btn" type="submit">Внести оплату</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

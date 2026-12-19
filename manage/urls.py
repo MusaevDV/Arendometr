@@ -117,6 +117,28 @@ urlpatterns = [
     path("receivables/", views.receivables, name="receivables"),
     path("receivables/export.csv", views.receivables_export, name="receivables_export"),
 
+    path("payables/", views.payables, name="payables"),
+    path("payables/new/", views.payable_create, name="payable_create"),
+    path("payables/<int:pk>/", views.payable_detail, name="payable_detail"),
+    path("payables/<int:pk>/edit/", views.payable_edit, name="payable_edit"),
+    path("payables/<int:pk>/payments/", views.payable_payment_create, name="payable_payment_create"),
+    path("payables/<int:pk>/delete/", views.payable_delete, name="payable_delete"),
+    path("suppliers/", views.suppliers, name="suppliers"),
+    path("suppliers/new/", views.supplier_create, name="supplier_create"),
+    path("suppliers/<int:pk>/edit/", views.supplier_edit, name="supplier_edit"),
+    path("suppliers/<int:pk>/delete/", views.supplier_delete, name="supplier_delete"),
+    path("taxes/", views.taxes, name="taxes"),
+    path("taxes/new/", views.tax_create, name="tax_create"),
+    path("taxes/<int:pk>/edit/", views.tax_edit, name="tax_edit"),
+    path("taxes/<int:pk>/pay/", views.tax_pay, name="tax_pay"),
+    path("taxes/<int:pk>/delete/", views.tax_delete, name="tax_delete"),
+
+    path("reports/", views.reports, name="reports"),
+    path("reports/accruals.csv", views.report_accruals_csv, name="report_accruals_csv"),
+    path("reports/payments.csv", views.report_payments_csv, name="report_payments_csv"),
+    path("reports/payables.csv", views.report_payables_csv, name="report_payables_csv"),
+    path("reports/taxes.csv", views.report_taxes_csv, name="report_taxes_csv"),
+
     path("documents/", views.documents, name="documents"),
     path("documents/<int:pk>/", views.document_view, name="document_view"),
 
