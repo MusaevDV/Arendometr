@@ -1,0 +1,15 @@
+[Unit]
+Description=Arendometr: pull main and redeploy the Docker stack
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+SupplementaryGroups=docker
+WorkingDirectory=/home/deploy/apps/arendometr
+ExecStart=/home/deploy/apps/arendometr/deploy/autodeploy.sh
+TimeoutStartSec=30min
+SyslogIdentifier=arendometr-autodeploy

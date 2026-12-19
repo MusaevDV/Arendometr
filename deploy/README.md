@@ -46,19 +46,43 @@
    docker compose -f docker-compose.prod.yml --env-file .env up -d web
    ```
 
-## Обновление кода
+## Автодеплой
 
-С Mac:
+На сервере проект — git-клон `/home/deploy/apps/arendometr`. Таймер
+`arendometr-autodeploy.timer` раз в минуту запускает `deploy/autodeploy.sh`:
+тот делает `git fetch` ветки `main`, при новом коммите сбрасывает рабочее
+дерево на `origin/main` и запускает `deploy/deploy.sh` (сборка образов,
+миграции, перезапуск, ожидание `/healthz/`).
+
+После `git push` в `main` достаточно подождать около минуты. Ручной запуск
+проверки: `systemctl start arendometr-autodeploy.service` (если новых коммитов
+нет — ничего не делает). Миграции выполняет контейнер `web` при старте.
+
+`.env`, БД и media при обновлении не затрагиваются. Код на сервере вручную
+не редактируйте: рабочее дерево будет сброшено к `origin/main`. Если деплой
+не прошёл (например, не собрался образ или не прошёл healthcheck), контейнеры
+остаются на предыдущей версии — смотрите `journalctl -u arendometr-autodeploy`.
+
+Установка (уже выполнена на боевом сервере):
 
 ```bash
-rsync -avz --delete --exclude .git --exclude .venv --exclude .env \
-  --exclude db.sqlite3 --exclude media --exclude staticfiles \
-  ./ root@72.56.38.107:/home/deploy/apps/arendometr/
-ssh root@72.56.38.107 /home/deploy/apps/arendometr/deploy/deploy.sh
+cd /home/deploy/apps/arendometr
+sudo -u deploy git init -b main
+sudo -u deploy git remote add origin https://github.com/MusaevDV/Arendometr.git
+sudo -u deploy git fetch --prune origin "+refs/heads/main:refs/remotes/origin/main"
+sudo -u deploy git reset --hard origin/main
+sudo cp deploy/systemd/arendometr-autodeploy.service \
+        deploy/systemd/arendometr-autodeploy.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now arendometr-autodeploy.timer
 ```
 
-`--delete` не трогает `.env`, БД и media: они исключены. Миграции выполняет
-контейнер `web` при старте.
+Проверка:
+
+```bash
+systemctl status arendometr-autodeploy.timer
+journalctl -u arendometr-autodeploy.service -n 50 --no-pager
+```
 
 ## Бэкапы
 

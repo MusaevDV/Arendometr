@@ -75,11 +75,9 @@ host-nginx → `127.0.0.1:8020` → gunicorn, PostgreSQL в контейнере
 в [deploy/README.md](deploy/README.md).
 
 ```bash
-# обновление с Mac
-rsync -avz --delete --exclude .git --exclude .venv --exclude .env \
-  --exclude db.sqlite3 --exclude media --exclude staticfiles \
-  ./ root@72.56.38.107:/home/deploy/apps/arendometr/
-ssh root@72.56.38.107 /home/deploy/apps/arendometr/deploy/deploy.sh
+# обновление: push в main → сервер сам подтянет коммит в течение минуты
+# (systemd-таймер arendometr-autodeploy.timer, подробности — deploy/README.md)
+git push origin main
 ```
 
 `deploy/backup.sh` ежедневно снимает дамп PostgreSQL и media в

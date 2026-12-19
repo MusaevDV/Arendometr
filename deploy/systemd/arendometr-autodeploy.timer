@@ -1,0 +1,11 @@
+[Unit]
+Description=Arendometr: check GitHub for new main commits every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=15s
+Unit=arendometr-autodeploy.service
+
+[Install]
+WantedBy=timers.target
