@@ -9,6 +9,8 @@ Type=oneshot
 User=deploy
 Group=deploy
 SupplementaryGroups=docker
+Environment=HOME=/home/deploy
+Environment=AUTODEPLOY_STATE_DIR=/home/deploy/.local/state/arendometr-autodeploy
 WorkingDirectory=/home/deploy/apps/arendometr
 ExecStart=/home/deploy/apps/arendometr/deploy/autodeploy.sh
 TimeoutStartSec=30min

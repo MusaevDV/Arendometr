@@ -1,4 +1,8 @@
-FROM python:3.14-slim
+# Зеркало Docker Hub: на общем IP VPS Hub периодически отдаёт 429 Too Many
+# Requests при сборке. Переопределить можно сборкой с
+# --build-arg PYTHON_IMAGE=python:3.14-slim.
+ARG PYTHON_IMAGE=mirror.gcr.io/library/python:3.14-slim
+FROM ${PYTHON_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
