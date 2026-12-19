@@ -1,6 +1,7 @@
 from decimal import Decimal
 
-from django.core.validators import MinValueValidator
+from django.core.exceptions import ValidationError
+from django.core.validators import FileExtensionValidator, MinValueValidator
 from django.db import models
 
 
@@ -34,7 +35,11 @@ class Landlord(models.Model):
 
 
 class Building(models.Model):
-    """Здание: общая площадь — база для расчёта доли арендатора."""
+    """Здание и его паспорт: площади, идентификаторы и база расчёта доли."""
+
+    class ShareBase(models.TextChoices):
+        TOTAL_AREA = "total_area", "Общая площадь здания"
+        RENTABLE_AREA = "rentable_area", "Площадь сдачи"
 
     landlord = models.ForeignKey(
         Landlord,
@@ -52,6 +57,29 @@ class Building(models.Model):
         decimal_places=2,
         validators=[MinValueValidator(Decimal("0.01"))],
     )
+    rentable_area = models.DecimalField(
+        "Площадь сдачи, м²",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+        help_text="Площадь, фактически предлагаемая в аренду (без технических и общих зон)",
+    )
+    share_base = models.CharField(
+        "База расчёта доли",
+        max_length=20,
+        choices=ShareBase.choices,
+        default=ShareBase.TOTAL_AREA,
+        help_text="От этой площади считается доля арендатора в коммунальных и общих начислениях",
+    )
+    fias_id = models.CharField("Идентификатор ФИАС", max_length=64, blank=True)
+    cadastral_number = models.CharField(
+        "Кадастровый номер здания", max_length=64, blank=True
+    )
+    registry_number = models.CharField(
+        "Реестровый номер здания", max_length=64, blank=True
+    )
     floors = models.PositiveSmallIntegerField("Этажей", null=True, blank=True)
     built_year = models.PositiveSmallIntegerField("Год постройки", null=True, blank=True)
     plan = models.FileField("План здания", upload_to="plans/buildings/", blank=True)
@@ -65,6 +93,27 @@ class Building(models.Model):
     def __str__(self) -> str:
         return self.name
 
+    def clean(self):
+        errors = {}
+        if self.share_base == self.ShareBase.RENTABLE_AREA and not self.rentable_area:
+            errors["rentable_area"] = (
+                "Укажите площадь сдачи, чтобы считать долю от неё."
+            )
+        if self.rentable_area and self.total_area and self.rentable_area > self.total_area:
+            errors["rentable_area"] = "Площадь сдачи не может быть больше общей площади."
+        if errors:
+            raise ValidationError(errors)
+
+    @property
+    def share_base_area(self) -> Decimal:
+        """Площадь, от которой считается доля арендатора."""
+        if (
+            self.share_base == self.ShareBase.RENTABLE_AREA
+            and self.rentable_area is not None
+        ):
+            return self.rentable_area
+        return self.total_area
+
     @property
     def premises_area(self) -> Decimal:
         """Суммарная площадь помещений, заведённых в карточке здания."""
@@ -76,7 +125,7 @@ class Building(models.Model):
         occupied = self.premises.filter(contracts__status="active").aggregate(
             total=models.Sum("contracts__area")
         )["total"] or Decimal("0")
-        return self.total_area - occupied
+        return self.share_base_area - occupied
 
 
 class Premises(models.Model):
@@ -86,6 +135,11 @@ class Premises(models.Model):
         Building, verbose_name="Здание", on_delete=models.CASCADE, related_name="premises"
     )
     number = models.CharField("Номер / название", max_length=64)
+    name = models.CharField("Название помещения", max_length=150, blank=True)
+    cadastral_number = models.CharField(
+        "Кадастровый номер помещения", max_length=64, blank=True
+    )
+    purpose = models.CharField("Назначение", max_length=255, blank=True)
     floor = models.IntegerField("Этаж", null=True, blank=True)
     area = models.DecimalField(
         "Площадь, м²",
@@ -106,15 +160,118 @@ class Premises(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.building.name}, помещение {self.number}"
+        label = f"{self.building.name}, помещение {self.number}"
+        if self.name:
+            label += f" «{self.name}»"
+        return label
 
     @property
     def area_share_ratio(self) -> Decimal:
-        """Доля помещения в общей площади здания (0…1)."""
-        if not self.building.total_area:
+        """Доля помещения в выбранной базе расчёта (0…1)."""
+        base_area = self.building.share_base_area
+        if not base_area:
             return Decimal("0")
-        return (self.area / self.building.total_area).quantize(Decimal("0.00000001"))
+        return (self.area / base_area).quantize(Decimal("0.00000001"))
 
     @property
     def area_share_percent(self) -> Decimal:
         return (self.area_share_ratio * 100).quantize(Decimal("0.01"))
+
+
+class LandPlot(models.Model):
+    """Земельный участок под зданием или рядом с ним."""
+
+    building = models.ForeignKey(
+        Building,
+        verbose_name="Здание",
+        on_delete=models.CASCADE,
+        related_name="land_plots",
+    )
+    name = models.CharField("Название участка", max_length=150, blank=True)
+    cadastral_number = models.CharField(
+        "Кадастровый номер участка", max_length=64, blank=True
+    )
+    registry_number = models.CharField(
+        "Реестровый номер участка", max_length=64, blank=True
+    )
+    area = models.DecimalField(
+        "Площадь участка, м²",
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    note = models.TextField("Примечание", blank=True)
+
+    class Meta:
+        verbose_name = "Земельный участок"
+        verbose_name_plural = "Земельные участки"
+        ordering = ("building", "name", "pk")
+
+    def __str__(self) -> str:
+        label = self.name or self.cadastral_number or f"участок #{self.pk}"
+        return f"{label} ({self.building.name})"
+
+
+class BuildingDocument(models.Model):
+    """Документ паспорта объекта: выписка, договор, технический план и т. п."""
+
+    class Kind(models.TextChoices):
+        EGRN = "egrn", "Выписка ЕГРН"
+        LAND = "land", "Документ на земельный участок"
+        POWER = "power", "Договор энергоснабжения"
+        GAS = "gas", "Договор газоснабжения"
+        TECH_PLAN = "tech_plan", "Технический план"
+        OTHER = "other", "Прочее"
+
+    building = models.ForeignKey(
+        Building,
+        verbose_name="Здание",
+        on_delete=models.CASCADE,
+        related_name="documents",
+    )
+    land_plot = models.ForeignKey(
+        LandPlot,
+        verbose_name="Земельный участок",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="documents",
+    )
+    kind = models.CharField("Тип документа", max_length=20, choices=Kind.choices)
+    title = models.CharField("Название документа", max_length=255)
+    number = models.CharField("Номер документа", max_length=100, blank=True)
+    issued_on = models.DateField("Дата выдачи", null=True, blank=True)
+    valid_until = models.DateField("Действует до", null=True, blank=True)
+    file = models.FileField(
+        "Файл документа",
+        upload_to="building_documents/%Y/",
+        blank=True,
+        validators=[
+            FileExtensionValidator(
+                ["pdf", "jpg", "jpeg", "png", "doc", "docx", "xls", "xlsx"]
+            )
+        ],
+        help_text="PDF или скан; можно загрузить позже.",
+    )
+    note = models.TextField("Примечание", blank=True)
+    created_at = models.DateTimeField("Создан", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Документ объекта"
+        verbose_name_plural = "Документы объекта"
+        ordering = ("building", "kind", "title", "pk")
+
+    def __str__(self) -> str:
+        return f"{self.title} — {self.building.name}"
+
+    def clean(self):
+        errors = {}
+        if (
+            self.land_plot_id
+            and self.land_plot.building_id != self.building_id
+        ):
+            errors["land_plot"] = "Земельный участок относится к другому зданию."
+        if self.issued_on and self.valid_until and self.valid_until < self.issued_on:
+            errors["valid_until"] = "Дата окончания не может быть раньше даты выдачи."
+        if errors:
+            raise ValidationError(errors)

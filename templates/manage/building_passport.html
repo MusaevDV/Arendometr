@@ -1,0 +1,145 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Паспорт объекта — {{ building.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="link muted back-link" href="{% url 'manage:building_detail' building.pk %}">← Карточка здания</a>
+    <h1>Паспорт объекта: {{ building.name }}</h1>
+    <p class="muted">{{ building.address }}</p>
+  </div>
+  <div class="quick-actions">
+    {% if owner_perms.properties %}<a class="btn btn-primary" href="{% url 'manage:building_edit' building.pk %}">Изменить паспорт</a>{% endif %}
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <h2 class="card-title">Идентификаторы</h2>
+    <dl class="facts facts-vertical">
+      <div><dt>Адрес</dt><dd>{{ building.address }}</dd></div>
+      <div><dt>Идентификатор ФИАС</dt><dd>{{ building.fias_id|default:"—" }}</dd></div>
+      <div><dt>Кадастровый номер здания</dt><dd>{{ building.cadastral_number|default:"—" }}</dd></div>
+      <div><dt>Реестровый номер здания</dt><dd>{{ building.registry_number|default:"—" }}</dd></div>
+      <div><dt>Этажей</dt><dd>{{ building.floors|default:"—" }}</dd></div>
+      <div><dt>Год постройки</dt><dd>{{ building.built_year|default:"—" }}</dd></div>
+      <div>
+        <dt>План здания</dt>
+        <dd>{% if building.plan %}<a class="link" href="{{ building.plan.url }}" target="_blank" rel="noopener">Открыть план</a>{% else %}—{% endif %}</dd>
+      </div>
+    </dl>
+    {% if building.comment %}<p class="subtle-note">{{ building.comment }}</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Площади и база доли</h2>
+    <dl class="facts facts-vertical">
+      <div><dt>Общая площадь здания</dt><dd>{{ building.total_area|money }} м²</dd></div>
+      <div>
+        <dt>Площадь сдачи</dt>
+        <dd>{% if building.rentable_area %}{{ building.rentable_area|money }} м²{% else %}<span class="muted">не указана</span>{% endif %}</dd>
+      </div>
+      <div>
+        <dt>База расчёта доли</dt>
+        <dd>{{ building.get_share_base_display }} — {{ building.share_base_area|money }} м²</dd>
+      </div>
+      <div><dt>Площадь помещений в карточках</dt><dd>{{ building.premises_area|money }} м²</dd></div>
+    </dl>
+    <p class="field-help">
+      Доля помещения и договора считается от выбранной базы. В уже созданных
+      начислениях сохранена прежняя доля; изменение базы влияет на новые расчёты.
+    </p>
+  </section>
+</div>
+
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Земельные участки</h2>
+    {% if owner_perms.properties %}
+      <a class="btn btn-small" href="{% url 'manage:land_plot_create' building.pk %}">Добавить участок</a>
+    {% endif %}
+  </div>
+  {% if land_plots %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Название</th><th>Кадастровый номер</th><th>Реестровый номер</th>
+        <th class="num">Площадь, м²</th><th>Документы</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for plot in land_plots %}
+      <tr>
+        <td><strong>{{ plot.name|default:"—" }}</strong>{% if plot.note %}<div class="muted small">{{ plot.note }}</div>{% endif %}</td>
+        <td>{{ plot.cadastral_number|default:"—" }}</td>
+        <td>{{ plot.registry_number|default:"—" }}</td>
+        <td class="num">{{ plot.area|money }}</td>
+        <td>{{ plot.documents.all|length }}</td>
+        <td class="actions">
+          {% if owner_perms.properties %}
+            <a class="btn btn-small" href="{% url 'manage:land_plot_edit' building.pk plot.pk %}">Изменить</a>
+            <form method="post" action="{% url 'manage:land_plot_delete' building.pk plot.pk %}" class="action-form"
+                  onsubmit="return confirm('Удалить земельный участок? Документы останутся в паспорте объекта.');">
+              {% csrf_token %}
+              <button class="btn btn-small btn-danger" type="submit">Удалить</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty">Земельные участки не заведены.</p>
+  {% endif %}
+</section>
+
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Документы объекта</h2>
+    {% if owner_perms.properties %}
+      <a class="btn btn-small" href="{% url 'manage:building_document_create' building.pk %}">Добавить документ</a>
+    {% endif %}
+  </div>
+  {% if documents %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Тип</th><th>Документ</th><th>Номер</th><th>Дата выдачи</th>
+        <th>Действует до</th><th>Участок</th><th>Файл</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for document in documents %}
+      <tr>
+        <td>{{ document.get_kind_display }}</td>
+        <td>
+          <strong>{{ document.title }}</strong>
+          {% if document.note %}<div class="muted small">{{ document.note }}</div>{% endif %}
+        </td>
+        <td>{{ document.number|default:"—" }}</td>
+        <td>{{ document.issued_on|date:"d.m.Y"|default:"—" }}</td>
+        <td>{{ document.valid_until|date:"d.m.Y"|default:"—" }}</td>
+        <td>{% if document.land_plot %}{{ document.land_plot }}{% else %}—{% endif %}</td>
+        <td>
+          {% if document.file %}<a class="link" href="{{ document.file.url }}" target="_blank" rel="noopener">Открыть</a>{% else %}—{% endif %}
+        </td>
+        <td class="actions">
+          {% if owner_perms.properties %}
+            <a class="btn btn-small" href="{% url 'manage:building_document_edit' building.pk document.pk %}">Изменить</a>
+            <form method="post" action="{% url 'manage:building_document_delete' building.pk document.pk %}" class="action-form"
+                  onsubmit="return confirm('Удалить документ объекта?');">
+              {% csrf_token %}
+              <button class="btn btn-small btn-danger" type="submit">Удалить</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty">Документы объекта не загружены.</p>
+  {% endif %}
+</section>
+{% endblock %}

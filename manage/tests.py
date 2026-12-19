@@ -4,13 +4,16 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.files.storage import default_storage
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from accounts.models import OwnerMembership
 from billing.models import Accrual, AccrualLine, Payment
 from billing.services import build_accrual
-from buildings.models import Building, Landlord, Premises
+from buildings.models import Building, BuildingDocument, LandPlot, Landlord, Premises
 from contracts.models import Contract, Tenant
 from documents.models import ClosingDocument
 from documents.services import build_documents
@@ -272,6 +275,7 @@ class ManagePanelUrls:
             reverse("manage:building_create"),
             reverse("manage:building_detail", args=[self.building.pk]),
             reverse("manage:building_edit", args=[self.building.pk]),
+            reverse("manage:building_passport", args=[self.building.pk]),
             reverse("manage:premises"),
             reverse("manage:premise_create"),
             reverse("manage:premise_edit", args=[self.premises.pk]),
@@ -540,6 +544,235 @@ class BuildingPanelTests(ManageBase):
         charge = ServiceCharge.objects.get(service=self.gas, period=PERIOD)
         self.assertEqual(charge.amount, Decimal("1234.56"))
         self.assertEqual(charge.comment, "Счёт теплосети")
+
+    def test_building_detail_shows_premise_meters(self):
+        response = self.client.get(
+            reverse("manage:building_detail", args=[self.building.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "E-1")
+        self.assertContains(response, "Электроэнергия")
+
+
+class BuildingPassportTests(ManageBase):
+    def setUp(self):
+        self.client.force_login(self.landlord_user)
+
+    def test_building_edit_saves_passport_fields(self):
+        response = self.client.post(
+            reverse("manage:building_edit", args=[self.building.pk]),
+            {
+                "name": self.building.name,
+                "address": self.building.address,
+                "total_area": "1000.00",
+                "rentable_area": "800.00",
+                "share_base": "rentable_area",
+                "fias_id": "fias-77-0001",
+                "cadastral_number": "77:01:0001001:12",
+                "registry_number": "REG-12",
+                "floors": "3",
+                "built_year": "2001",
+                "comment": "",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        building = Building.objects.get(pk=self.building.pk)
+        self.assertEqual(building.rentable_area, Decimal("800.00"))
+        self.assertEqual(building.share_base, Building.ShareBase.RENTABLE_AREA)
+        self.assertEqual(building.fias_id, "fias-77-0001")
+        self.assertEqual(building.cadastral_number, "77:01:0001001:12")
+        self.assertEqual(building.registry_number, "REG-12")
+        self.assertEqual(building.share_base_area, Decimal("800.00"))
+
+    def test_share_base_controls_share_ratio_and_contract_validation(self):
+        self.building.rentable_area = Decimal("500.00")
+        self.building.share_base = Building.ShareBase.RENTABLE_AREA
+        self.building.save()
+        building = Building.objects.get(pk=self.building.pk)
+        premise = Premises.objects.get(pk=self.premises.pk)
+        contract = Contract.objects.get(pk=self.contract.pk)
+        self.assertEqual(building.share_base_area, Decimal("500.00"))
+        self.assertEqual(premise.area_share_ratio, Decimal("0.20000000"))
+        self.assertEqual(contract.share_ratio, Decimal("0.20000000"))
+        contract.area = Decimal("600.00")
+        with self.assertRaises(ValidationError) as ctx:
+            contract.full_clean()
+        self.assertIn(
+            "Площадь договора больше площади сдачи здания.",
+            ctx.exception.message_dict["area"],
+        )
+
+    def test_passport_page_renders_identifiers_and_records(self):
+        self.building.fias_id = "fias-77-0001"
+        self.building.cadastral_number = "77:01:0001001:12"
+        self.building.save()
+        plot = LandPlot.objects.create(
+            building=self.building,
+            name="Участок под парковку",
+            cadastral_number="77:01:0001001:55",
+            area=Decimal("1500.00"),
+        )
+        BuildingDocument.objects.create(
+            building=self.building,
+            land_plot=plot,
+            kind=BuildingDocument.Kind.EGRN,
+            title="Выписка ЕГРН",
+        )
+        response = self.client.get(
+            reverse("manage:building_passport", args=[self.building.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Идентификатор ФИАС")
+        self.assertContains(response, "fias-77-0001")
+        self.assertContains(response, "77:01:0001001:12")
+        self.assertContains(response, "Участок под парковку")
+        self.assertContains(response, "77:01:0001001:55")
+        self.assertContains(response, "Выписка ЕГРН")
+
+    def test_land_plot_crud(self):
+        response = self.client.post(
+            reverse("manage:land_plot_create", args=[self.building.pk]),
+            {
+                "name": "Участок под парковку",
+                "cadastral_number": "77:01:0001001:55",
+                "registry_number": "",
+                "area": "1500.00",
+                "note": "Тестовый участок",
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse("manage:building_passport", args=[self.building.pk]),
+        )
+        plot = LandPlot.objects.get(name="Участок под парковку")
+        self.assertEqual(plot.building, self.building)
+        response = self.client.post(
+            reverse("manage:land_plot_edit", args=[self.building.pk, plot.pk]),
+            {
+                "name": "Участок под парковку",
+                "cadastral_number": "77:01:0001001:55",
+                "registry_number": "REG-55",
+                "area": "1600.00",
+                "note": "",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        plot.refresh_from_db()
+        self.assertEqual(plot.area, Decimal("1600.00"))
+        self.assertEqual(plot.registry_number, "REG-55")
+        response = self.client.post(
+            reverse("manage:land_plot_delete", args=[self.building.pk, plot.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(LandPlot.objects.filter(pk=plot.pk).exists())
+
+    def test_building_document_crud_with_file(self):
+        upload = SimpleUploadedFile(
+            "egrn.pdf", b"%PDF-1.4 test", content_type="application/pdf"
+        )
+        response = self.client.post(
+            reverse("manage:building_document_create", args=[self.building.pk]),
+            {
+                "kind": "egrn",
+                "title": "Выписка ЕГРН",
+                "number": "ЕГРН-42",
+                "issued_on": "2026-01-15",
+                "valid_until": "2027-01-15",
+                "land_plot": "",
+                "file": upload,
+                "note": "",
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse("manage:building_passport", args=[self.building.pk]),
+        )
+        document = BuildingDocument.objects.get(title="Выписка ЕГРН")
+        self.assertEqual(document.building, self.building)
+        self.assertEqual(document.kind, BuildingDocument.Kind.EGRN)
+        self.assertEqual(document.issued_on, date(2026, 1, 15))
+        self.assertTrue(document.file.name.endswith(".pdf"))
+        file_name = document.file.name
+        response = self.client.post(
+            reverse(
+                "manage:building_document_edit",
+                args=[self.building.pk, document.pk],
+            ),
+            {
+                "kind": "egrn",
+                "title": "Выписка ЕГРН (обновлена)",
+                "number": "ЕГРН-43",
+                "issued_on": "2026-01-15",
+                "valid_until": "2028-01-15",
+                "land_plot": "",
+                "note": "Новая редакция",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        document.refresh_from_db()
+        self.assertEqual(document.title, "Выписка ЕГРН (обновлена)")
+        self.assertEqual(document.number, "ЕГРН-43")
+        self.assertTrue(document.file)
+        response = self.client.post(
+            reverse(
+                "manage:building_document_delete",
+                args=[self.building.pk, document.pk],
+            )
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(BuildingDocument.objects.filter(pk=document.pk).exists())
+        self.assertFalse(default_storage.exists(file_name))
+
+    def test_passport_actions_require_properties_permission(self):
+        User = get_user_model()
+        manager = User.objects.create_user(
+            username="passport_reader", password="pass12345",
+            role=User.Role.LANDLORD,
+        )
+        membership = OwnerMembership.objects.create(
+            user=manager, owner=self.landlord, role=OwnerMembership.Role.MANAGER,
+            permissions=["finance"],
+        )
+        membership.buildings.set([self.building])
+        self.client.force_login(manager)
+        response = self.client.get(
+            reverse("manage:building_passport", args=[self.building.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Добавить участок")
+        self.assertEqual(
+            self.client.get(
+                reverse("manage:land_plot_create", args=[self.building.pk])
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("manage:building_document_create", args=[self.building.pk])
+            ).status_code,
+            403,
+        )
+
+    def test_premise_passport_fields_are_saved(self):
+        response = self.client.post(
+            reverse("manage:premise_edit", args=[self.premises.pk]),
+            {
+                "building": self.building.pk,
+                "number": "101",
+                "name": "Офис у входа",
+                "cadastral_number": "77:01:0001001:101",
+                "purpose": "Офис",
+                "floor": "1",
+                "area": "100.00",
+                "is_active": "on",
+                "description": "",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        premise = Premises.objects.get(pk=self.premises.pk)
+        self.assertEqual(premise.name, "Офис у входа")
+        self.assertEqual(premise.cadastral_number, "77:01:0001001:101")
+        self.assertEqual(premise.purpose, "Офис")
 
 
 class TenantPanelTests(ManageBase):
@@ -819,6 +1052,10 @@ class TeamPanelTests(ManageBase):
             self.client.get(reverse("manage:building_detail", args=[self.other_building.pk])).status_code,
             404,
         )
+        self.assertEqual(
+            self.client.get(reverse("manage:building_passport", args=[self.other_building.pk])).status_code,
+            404,
+        )
         buildings = self.client.get(reverse("manage:buildings"))
         self.assertContains(buildings, self.building.name)
         self.assertNotContains(buildings, self.other_building.name)
@@ -972,6 +1209,10 @@ class OwnerIsolationTests(ManageBase):
     def test_other_owner_objects_are_not_accessible(self):
         self.assertEqual(
             self.client.get(reverse("manage:building_detail", args=[self.other_building.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse("manage:building_passport", args=[self.other_building.pk])).status_code,
             404,
         )
         self.assertEqual(

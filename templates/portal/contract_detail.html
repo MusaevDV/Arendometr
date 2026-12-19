@@ -18,7 +18,7 @@
       <div><dt>Арендодатель</dt><dd>{{ contract.premises.building.landlord.name|default:"—" }}</dd></div>
       <div><dt>Площадь помещения</dt><dd>{{ contract.premises.area|floatformat:2 }} м²</dd></div>
       <div><dt>Занимаемая площадь</dt><dd>{{ contract.area|floatformat:2 }} м²</dd></div>
-      <div><dt>Общая площадь здания</dt><dd>{{ contract.premises.building.total_area|floatformat:2 }} м²</dd></div>
+      <div><dt>База расчёта доли</dt><dd>{{ contract.premises.building.share_base_area|floatformat:2 }} м² ({{ contract.premises.building.get_share_base_display }})</dd></div>
       <div><dt>Доля занимаемой площади</dt><dd>{{ contract.share_percent }}%</dd></div>
       <div><dt>Способ расчёта аренды</dt><dd>{{ contract.get_rent_basis_display }}</dd></div>
       <div><dt>Аренда в месяц</dt><dd>{{ contract.monthly_rent|money }} ₽</dd></div>

@@ -54,7 +54,7 @@
     <dl class="facts facts-vertical">
       <div><dt>Арендатор</dt><dd>{{ contract.tenant.display_name }}</dd></div>
       <div><dt>Помещение</dt><dd>{{ contract.premises.building.name }}, пом. {{ contract.premises.number }}</dd></div>
-      <div><dt>Площадь договора</dt><dd>{{ contract.area|money }} м² из {{ contract.premises.building.total_area|money }} м² здания</dd></div>
+      <div><dt>Площадь договора</dt><dd>{{ contract.area|money }} м² из {{ contract.premises.building.share_base_area|money }} м² ({{ contract.premises.building.get_share_base_display|lower }})</dd></div>
       <div><dt>Доля площади</dt><dd>{{ contract.share_percent }}%</dd></div>
       <div><dt>Способ расчёта аренды</dt><dd>{{ contract.get_rent_basis_display }}</dd></div>
       {% if contract.rent_basis == 'area_rate' %}

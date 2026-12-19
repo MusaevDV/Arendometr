@@ -12,6 +12,7 @@
     </p>
   </div>
   <div class="quick-actions">
+    <a class="btn" href="{% url 'manage:building_passport' building.pk %}">Паспорт объекта</a>
     {% if owner_perms.properties %}
       <a class="btn" href="{% url 'manage:building_edit' building.pk %}">Изменить</a>
       <a class="btn btn-primary" href="{% url 'manage:premise_create' %}?building={{ building.pk }}">Добавить помещение</a>
@@ -24,6 +25,12 @@
     <span class="stat-label">Площадь здания</span>
     <span class="stat-value">{{ building.total_area|money }} м²</span>
   </div>
+  {% if building.rentable_area %}
+  <div class="stat">
+    <span class="stat-label">Площадь сдачи</span>
+    <span class="stat-value">{{ building.rentable_area|money }} м²</span>
+  </div>
+  {% endif %}
   <div class="stat">
     <span class="stat-label">Площадь помещений</span>
     <span class="stat-value">{{ premises_area|money }} м²</span>
@@ -49,6 +56,10 @@
     <h2 class="card-title">Параметры здания</h2>
     <dl class="facts facts-vertical">
       <div><dt>Арендодатель</dt><dd>{{ building.landlord|default:"—" }}</dd></div>
+      <div><dt>База расчёта доли</dt><dd>{{ building.get_share_base_display }} — {{ building.share_base_area|money }} м²</dd></div>
+      <div><dt>Кадастровый номер</dt><dd>{{ building.cadastral_number|default:"—" }}</dd></div>
+      <div><dt>Идентификатор ФИАС</dt><dd>{{ building.fias_id|default:"—" }}</dd></div>
+      <div><dt>Паспорт объекта</dt><dd><a class="link" href="{% url 'manage:building_passport' building.pk %}">документы и участки — {{ documents_count }} / {{ land_plots_count }}</a></dd></div>
       <div><dt>Этажей</dt><dd>{{ building.floors|default:"—" }}</dd></div>
       <div><dt>Год постройки</dt><dd>{{ building.built_year|default:"—" }}</dd></div>
       <div>
@@ -102,11 +113,24 @@
     <tbody>
       {% for premise in premises %}
       <tr>
-        <td><strong>{{ premise.number }}</strong></td>
+        <td>
+          <strong>{{ premise.number }}</strong>
+          {% if premise.name %}<div>{{ premise.name }}</div>{% endif %}
+          {% if premise.purpose %}<div class="muted small">{{ premise.purpose }}</div>{% endif %}
+          {% if premise.cadastral_number %}<div class="muted small">кадастр. {{ premise.cadastral_number }}</div>{% endif %}
+        </td>
         <td class="num">{{ premise.floor|default:"—" }}</td>
         <td class="num">{{ premise.area|money }} м²</td>
         <td class="num">{{ premise.area_share_percent }}%</td>
-        <td class="num">{{ premise.meters_count }}</td>
+        <td class="num">
+          {{ premise.meters_count }}
+          {% for meter in premise.meters.all %}
+            <div class="muted small">
+              {% if owner_perms.metering %}<a class="link" href="{% url 'manage:meter_edit' meter.pk %}">{{ meter.serial_number }}</a>{% else %}{{ meter.serial_number }}{% endif %}
+              · {{ meter.service.name }}
+            </div>
+          {% endfor %}
+        </td>
         <td>
           {% for contract in premise.active_contracts %}
             <a class="link" href="{% url 'manage:contract_detail' contract.pk %}">№ {{ contract.number }}</a>

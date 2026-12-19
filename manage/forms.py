@@ -4,7 +4,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from billing.models import Accrual, Payment
-from buildings.models import Building, Landlord, Premises
+from buildings.models import Building, BuildingDocument, LandPlot, Landlord, Premises
 from contracts.models import Contract, Tenant
 from equipment.models import ContractEquipment, Equipment
 from metering.models import BuildingMeter, Meter, UtilityService
@@ -29,20 +29,73 @@ class BuildingForm(forms.ModelForm):
     class Meta:
         model = Building
         fields = (
-            "name", "address", "total_area", "floors", "built_year",
-            "plan", "comment",
+            "name", "address", "total_area", "rentable_area", "share_base",
+            "fias_id", "cadastral_number", "registry_number",
+            "floors", "built_year", "plan", "comment",
         )
         widgets = {
             "total_area": MONEY_WIDGET,
+            "rentable_area": MONEY_WIDGET,
             "comment": forms.Textarea(attrs={"rows": 3}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Старые формы и тесты могли не передавать новое поле — сохраняем
+        # прежнее поведение по умолчанию.
+        self.fields["share_base"].required = False
+
+    def clean_share_base(self):
+        value = self.cleaned_data.get("share_base")
+        if value:
+            return value
+        if self.instance.pk:
+            return self.instance.share_base
+        return Building.ShareBase.TOTAL_AREA
+
+
+class LandPlotForm(forms.ModelForm):
+    class Meta:
+        model = LandPlot
+        fields = (
+            "name", "cadastral_number", "registry_number", "area", "note",
+        )
+        widgets = {
+            "area": MONEY_WIDGET,
+            "note": forms.Textarea(attrs={"rows": 3}),
+        }
+
+
+class BuildingDocumentForm(forms.ModelForm):
+    class Meta:
+        model = BuildingDocument
+        fields = (
+            "kind", "title", "number", "issued_on", "valid_until",
+            "land_plot", "file", "note",
+        )
+        widgets = {
+            "issued_on": DATE_WIDGET,
+            "valid_until": DATE_WIDGET,
+            "note": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, building, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["land_plot"].queryset = LandPlot.objects.filter(
+            building=building
+        ).order_by("name", "pk")
+        self.fields["land_plot"].required = False
+        self.fields["file"].widget.attrs["accept"] = (
+            ".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"
+        )
 
 
 class PremisesForm(forms.ModelForm):
     class Meta:
         model = Premises
         fields = (
-            "building", "number", "floor", "area", "is_active",
+            "building", "number", "name", "cadastral_number", "purpose",
+            "floor", "area", "is_active",
             "plan", "description",
         )
         widgets = {

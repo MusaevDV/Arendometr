@@ -29,7 +29,7 @@ from accounts.models import OwnerMembership
 from accounts.permissions import ROLE_DEFAULT_PERMISSIONS
 from billing.models import Accrual, AccrualLine, Payment
 from billing.services import build_accrual, build_month, month_start
-from buildings.models import Building, Landlord, Premises
+from buildings.models import Building, BuildingDocument, Landlord, LandPlot, Premises
 from contracts.models import Contract, Tenant
 from documents.models import ClosingDocument
 from documents.services import build_documents
@@ -48,10 +48,12 @@ from metering.services import building_consumption
 from .forms import (
     BuildingForm,
     BuildingMeterForm,
+    BuildingDocumentForm,
     ContractEquipmentForm,
     ContractForm,
     EquipmentForm,
     LandlordForm,
+    LandPlotForm,
     MeterForm,
     PaymentForm,
     PremisesForm,
@@ -174,7 +176,7 @@ def dashboard(request):
     month = month_start()
     buildings = request.accessible_buildings
     building_ids = request.building_ids
-    total_area = buildings.aggregate(total=Sum("total_area"))["total"] or ZERO
+    total_area = sum((building.share_base_area for building in buildings), ZERO)
     contracts = list(
         Contract.objects.filter(
             status=Contract.Status.ACTIVE,
@@ -973,8 +975,8 @@ def buildings(request):
         area = occupied_map.get(building.pk, ZERO)
         building.occupied_area = area
         building.occupancy = (
-            (area / building.total_area * 100).quantize(Decimal("0.1"))
-            if building.total_area
+            (area / building.share_base_area * 100).quantize(Decimal("0.1"))
+            if building.share_base_area
             else ZERO
         )
     return render(
@@ -993,6 +995,7 @@ def building_detail(request, pk):
     )
     premises_list = list(
         building.premises.annotate(meters_count=Count("meters", distinct=True))
+        .prefetch_related("meters__service")
         .prefetch_related(
             Prefetch(
                 "contracts",
@@ -1022,8 +1025,8 @@ def building_detail(request, pk):
     occupied_area = sum((contract.area for contract in active_contracts), ZERO)
     premises_area = sum((premise.area for premise in premises_list), ZERO)
     occupancy = (
-        (occupied_area / building.total_area * 100).quantize(Decimal("0.1"))
-        if building.total_area
+        (occupied_area / building.share_base_area * 100).quantize(Decimal("0.1"))
+        if building.share_base_area
         else ZERO
     )
     context = {
@@ -1035,8 +1038,10 @@ def building_detail(request, pk):
         "contracts": contracts,
         "occupied_area": occupied_area,
         "premises_area": premises_area,
-        "free_area": building.total_area - occupied_area,
+        "free_area": building.share_base_area - occupied_area,
         "occupancy": occupancy,
+        "documents_count": building.documents.count(),
+        "land_plots_count": building.land_plots.count(),
     }
     return render(request, "manage/building_detail.html", context)
 
@@ -1087,6 +1092,148 @@ def building_edit(request, pk):
         back_url=reverse("manage:building_detail", args=[building.pk]),
         next_url=_safe_next(request, ""),
     )
+
+
+@landlord_required
+def building_passport(request, pk):
+    building = get_object_or_404(
+        Building.objects.select_related("landlord"),
+        pk=pk,
+        pk__in=request.building_ids,
+    )
+    documents = list(
+        BuildingDocument.objects.filter(building=building)
+        .select_related("land_plot")
+        .order_by("kind", "title", "pk")
+    )
+    land_plots = list(
+        LandPlot.objects.filter(building=building)
+        .prefetch_related("documents")
+        .order_by("name", "pk")
+    )
+    return render(
+        request,
+        "manage/building_passport.html",
+        {
+            "section": "buildings",
+            "building": building,
+            "documents": documents,
+            "land_plots": land_plots,
+        },
+    )
+
+
+@landlord_required
+@owner_permission_required("properties")
+def land_plot_create(request, building_pk):
+    building = get_object_or_404(Building, pk=building_pk, pk__in=request.building_ids)
+    form = LandPlotForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        plot = form.save(commit=False)
+        plot.building = building
+        plot.save()
+        messages.success(request, "Земельный участок добавлен.")
+        return redirect("manage:building_passport", pk=building.pk)
+    return _render_form(
+        request,
+        form,
+        title=f"Новый участок — {building.name}",
+        subtitle="Кадастровые данные и площадь земельного участка",
+        section="buildings",
+        back_url=reverse("manage:building_passport", args=[building.pk]),
+    )
+
+
+@landlord_required
+@owner_permission_required("properties")
+def land_plot_edit(request, building_pk, pk):
+    building = get_object_or_404(Building, pk=building_pk, pk__in=request.building_ids)
+    plot = get_object_or_404(LandPlot, pk=pk, building=building)
+    form = LandPlotForm(request.POST or None, instance=plot)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Земельный участок сохранён.")
+        return redirect("manage:building_passport", pk=building.pk)
+    return _render_form(
+        request,
+        form,
+        title=f"Земельный участок: {plot}",
+        subtitle=building.name,
+        section="buildings",
+        back_url=reverse("manage:building_passport", args=[building.pk]),
+    )
+
+
+@landlord_required
+@owner_permission_required("properties")
+@require_POST
+def land_plot_delete(request, building_pk, pk):
+    building = get_object_or_404(Building, pk=building_pk, pk__in=request.building_ids)
+    plot = get_object_or_404(LandPlot, pk=pk, building=building)
+    plot.delete()
+    messages.success(request, "Земельный участок удалён.")
+    return redirect("manage:building_passport", pk=building.pk)
+
+
+@landlord_required
+@owner_permission_required("properties")
+def building_document_create(request, building_pk):
+    building = get_object_or_404(Building, pk=building_pk, pk__in=request.building_ids)
+    form = BuildingDocumentForm(
+        request.POST or None, request.FILES or None, building=building
+    )
+    if request.method == "POST" and form.is_valid():
+        document = form.save(commit=False)
+        document.building = building
+        document.save()
+        messages.success(request, "Документ объекта добавлен.")
+        return redirect("manage:building_passport", pk=building.pk)
+    return _render_form(
+        request,
+        form,
+        title=f"Новый документ — {building.name}",
+        subtitle="Выписка ЕГРН, договоры ресурсоснабжения, технический план",
+        section="buildings",
+        back_url=reverse("manage:building_passport", args=[building.pk]),
+    )
+
+
+@landlord_required
+@owner_permission_required("properties")
+def building_document_edit(request, building_pk, pk):
+    building = get_object_or_404(Building, pk=building_pk, pk__in=request.building_ids)
+    document = get_object_or_404(BuildingDocument, pk=pk, building=building)
+    form = BuildingDocumentForm(
+        request.POST or None,
+        request.FILES or None,
+        instance=document,
+        building=building,
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Документ объекта сохранён.")
+        return redirect("manage:building_passport", pk=building.pk)
+    return _render_form(
+        request,
+        form,
+        title=f"Документ: {document.title}",
+        subtitle=building.name,
+        section="buildings",
+        back_url=reverse("manage:building_passport", args=[building.pk]),
+    )
+
+
+@landlord_required
+@owner_permission_required("properties")
+@require_POST
+def building_document_delete(request, building_pk, pk):
+    building = get_object_or_404(Building, pk=building_pk, pk__in=request.building_ids)
+    document = get_object_or_404(BuildingDocument, pk=pk, building=building)
+    if document.file:
+        document.file.delete(save=False)
+    document.delete()
+    messages.success(request, "Документ объекта удалён.")
+    return redirect("manage:building_passport", pk=building.pk)
 
 
 @landlord_required
@@ -1243,7 +1390,7 @@ def _premises_meta(buildings):
     return {
         str(premise.pk): {
             "area": str(premise.area),
-            "building_area": str(premise.building.total_area),
+            "building_area": str(premise.building.share_base_area),
             "title": str(premise),
         }
         for premise in Premises.objects.filter(building__in=buildings)

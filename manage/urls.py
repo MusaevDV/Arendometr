@@ -19,6 +19,37 @@ urlpatterns = [
     path("buildings/new/", views.building_create, name="building_create"),
     path("buildings/<int:pk>/", views.building_detail, name="building_detail"),
     path("buildings/<int:pk>/edit/", views.building_edit, name="building_edit"),
+    path("buildings/<int:pk>/passport/", views.building_passport, name="building_passport"),
+    path(
+        "buildings/<int:building_pk>/land-plots/new/",
+        views.land_plot_create,
+        name="land_plot_create",
+    ),
+    path(
+        "buildings/<int:building_pk>/land-plots/<int:pk>/edit/",
+        views.land_plot_edit,
+        name="land_plot_edit",
+    ),
+    path(
+        "buildings/<int:building_pk>/land-plots/<int:pk>/delete/",
+        views.land_plot_delete,
+        name="land_plot_delete",
+    ),
+    path(
+        "buildings/<int:building_pk>/documents/new/",
+        views.building_document_create,
+        name="building_document_create",
+    ),
+    path(
+        "buildings/<int:building_pk>/documents/<int:pk>/edit/",
+        views.building_document_edit,
+        name="building_document_edit",
+    ),
+    path(
+        "buildings/<int:building_pk>/documents/<int:pk>/delete/",
+        views.building_document_delete,
+        name="building_document_delete",
+    ),
 
     path("premises/", views.premises, name="premises"),
     path("premises/new/", views.premise_create, name="premise_create"),

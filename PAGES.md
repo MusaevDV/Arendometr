@@ -72,7 +72,14 @@
 ├── /manage/buildings/         Здания: список
 │   ├── /manage/buildings/new/         Новое здание
 │   ├── /manage/buildings/<id>/        Карточка: помещения, план, доля загрузки
-│   └── /manage/buildings/<id>/edit/   Редактирование
+│   ├── /manage/buildings/<id>/edit/   Редактирование
+│   └── /manage/buildings/<id>/passport/  Паспорт объекта: участки и документы
+│       ├── /land-plots/new/                 Новый земельный участок
+│       ├── /land-plots/<id>/edit/           Редактирование участка
+│       ├── /land-plots/<id>/delete/         POST: удалить участок
+│       ├── /documents/new/                  Новый документ объекта
+│       ├── /documents/<id>/edit/            Редактирование документа
+│       └── /documents/<id>/delete/          POST: удалить документ
 ├── /manage/premises/          Помещения: список и создание
 │   ├── /manage/premises/new/          Новое помещение
 │   └── /manage/premises/<id>/edit/    Редактирование (площадь, план)
@@ -208,6 +215,13 @@ Django-админка остаётся расширенным справочни
 | 50 | Новый сотрудник | `/manage/team/new/` | `manage:team_create` | создание учётной записи и выдача логина/пароля |
 | 51 | Изменение сотрудника | `/manage/team/<id>/edit/` | `manage:team_edit` | роль, права, здания |
 | 52 | Удаление из команды | `/manage/team/<id>/delete/` | `manage:team_delete` | POST; только владелец контура |
+| 53 | Паспорт объекта | `/manage/buildings/<id>/passport/` | `manage:building_passport` | ФИАС, кадастр, площадь сдачи, участки, документы |
+| 54 | Новый земельный участок | `/manage/buildings/<id>/land-plots/new/` | `manage:land_plot_create` | площадь, кадастровый номер |
+| 55 | Изменение участка | `/manage/buildings/<id>/land-plots/<id>/edit/` | `manage:land_plot_edit` | — |
+| 56 | Удаление участка | `/manage/buildings/<id>/land-plots/<id>/delete/` | `manage:land_plot_delete` | POST |
+| 57 | Новый документ объекта | `/manage/buildings/<id>/documents/new/` | `manage:building_document_create` | тип, номер, даты, файл |
+| 58 | Изменение документа | `/manage/buildings/<id>/documents/<id>/edit/` | `manage:building_document_edit` | — |
+| 59 | Удаление документа | `/manage/buildings/<id>/documents/<id>/delete/` | `manage:building_document_delete` | POST |
 
 ## Права доступа
 

@@ -28,7 +28,10 @@
         <td><a class="link" href="{% url 'manage:building_detail' building.pk %}">{{ building.name }}</a></td>
         <td>{{ building.address }}</td>
         <td>{{ building.landlord|default:"—" }}</td>
-        <td class="num">{{ building.total_area|money }} м²</td>
+        <td class="num">
+          {{ building.total_area|money }} м²
+          {% if building.rentable_area %}<div class="muted small">сдача: {{ building.rentable_area|money }} м²</div>{% endif %}
+        </td>
         <td class="num">{{ building.premises_count }}</td>
         <td class="num">{{ building.occupied_area|money }} м²</td>
         <td>
@@ -36,6 +39,7 @@
           <span class="muted small">{{ building.occupancy|floatformat:1 }}%</span>
         </td>
         <td class="actions">
+          <a class="btn btn-small" href="{% url 'manage:building_passport' building.pk %}">Паспорт</a>
           {% if owner_perms.properties %}<a class="btn btn-small" href="{% url 'manage:building_edit' building.pk %}">Изменить</a>{% endif %}
         </td>
       </tr>

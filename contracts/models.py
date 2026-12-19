@@ -164,6 +164,8 @@ class Contract(models.Model):
             building = self.premises.building
             if self.area > building.total_area:
                 errors["area"] = "Площадь договора больше общей площади здания."
+            elif self.area > building.share_base_area:
+                errors["area"] = "Площадь договора больше площади сдачи здания."
         if self.rent_basis == self.RentBasis.AREA_RATE and not self.rent_rate:
             errors["rent_rate"] = "Укажите ставку за м²."
         if self.rent_basis == self.RentBasis.SHARE_OF_TOTAL and not self.building_total_rent:
@@ -179,13 +181,13 @@ class Contract(models.Model):
 
     @property
     def share_ratio(self) -> Decimal:
-        """Коэффициент занимаемой площади: площадь договора / общая площадь здания."""
+        """Коэффициент занимаемой площади: площадь договора / выбранная база."""
         if not self.premises_id or not self.area:
             return Decimal("0")
-        total = self.premises.building.total_area
-        if not total:
+        base_area = self.premises.building.share_base_area
+        if not base_area:
             return Decimal("0")
-        return (self.area / total).quantize(Decimal("0.00000001"))
+        return (self.area / base_area).quantize(Decimal("0.00000001"))
 
     @property
     def share_percent(self) -> Decimal:
