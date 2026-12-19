@@ -1,5 +1,6 @@
 """Интерфейс арендодателя: дашборд, показания, начисления."""
 
+import csv
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from functools import wraps
@@ -10,7 +11,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Prefetch, Sum
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -28,6 +29,7 @@ from accounts.forms import OwnerMembershipForm, TeamCreateForm
 from accounts.models import OwnerMembership
 from accounts.permissions import ROLE_DEFAULT_PERMISSIONS
 from billing.models import Accrual, AccrualLine, Payment
+from billing.receivables import BUCKETS, contract_receivables, receivables_summary
 from billing.services import build_accrual, build_month, month_start
 from buildings.models import Building, BuildingDocument, Landlord, LandPlot, Premises
 from contracts.models import Contract, Tenant
@@ -2114,6 +2116,127 @@ def payment_new(request):
         next_url=_safe_next(request, ""),
         accrual_contracts=accrual_contracts,
     )
+
+
+def _receivables_data(request):
+    building_filter = None
+    building_id = request.GET.get("building") or ""
+    contracts_qs = (
+        Contract.objects.filter(premises__building_id__in=request.building_ids)
+        .select_related("tenant", "premises__building")
+        .prefetch_related("accruals", "payments")
+    )
+    if building_id.isdigit():
+        building_filter = Building.objects.filter(
+            pk=int(building_id), pk__in=request.building_ids
+        ).first()
+        if building_filter is not None:
+            contracts_qs = contracts_qs.filter(premises__building=building_filter)
+
+    as_of_raw = request.GET.get("as_of") or ""
+    try:
+        as_of = (
+            datetime.strptime(as_of_raw, "%Y-%m-%d").date()
+            if as_of_raw
+            else timezone.localdate()
+        )
+    except ValueError:
+        messages.warning(request, "Дата отчёта указана неверно, показана текущая.")
+        as_of = timezone.localdate()
+
+    show = request.GET.get("show") or "debt"
+    if show not in ("debt", "all"):
+        show = "debt"
+
+    all_rows = contract_receivables(contracts_qs, as_of=as_of)
+    summary = receivables_summary(all_rows)
+    rows = [row for row in all_rows if row.debt > 0] if show == "debt" else list(all_rows)
+    rows.sort(
+        key=lambda row: (
+            -row.debt,
+            -row.overdue,
+            row.contract.tenant.name,
+            row.contract.number,
+        )
+    )
+    bucket_rows = [
+        {"code": code, "label": label, "amount": summary["buckets"][code]}
+        for code, label in BUCKETS
+    ]
+    return {
+        "rows": rows,
+        "summary": summary,
+        "debtor_count": sum(1 for row in all_rows if row.debt > 0),
+        "as_of": as_of,
+        "building_filter": building_filter,
+        "buildings": request.accessible_buildings.order_by("name"),
+        "show": show,
+        "buckets": BUCKETS,
+        "bucket_rows": bucket_rows,
+    }
+
+
+@landlord_required
+def receivables(request):
+    context = _receivables_data(request)
+    context["section"] = "receivables"
+    return render(request, "manage/receivables.html", context)
+
+
+def _csv_decimal(value):
+    return f"{value:.2f}".replace(".", ",")
+
+
+@landlord_required
+def receivables_export(request):
+    data = _receivables_data(request)
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = (
+        f'attachment; filename="receivables-{data["as_of"]:%Y-%m-%d}.csv"'
+    )
+    response.write("\ufeff")
+    writer = csv.writer(response, delimiter=";")
+    writer.writerow(
+        [
+            "Здание",
+            "Помещение",
+            "Арендатор",
+            "Договор",
+            "Начислено",
+            "Оплачено",
+            "Долг",
+            "Просрочено",
+            "Не просрочено",
+            "1-30 дней",
+            "31-60 дней",
+            "61-90 дней",
+            "90+ дней",
+            "Ближайший срок",
+            "Последняя оплата",
+        ]
+    )
+    for row in data["rows"]:
+        contract = row.contract
+        writer.writerow(
+            [
+                contract.premises.building.name,
+                contract.premises.number,
+                contract.tenant.display_name,
+                contract.number,
+                _csv_decimal(row.accrued),
+                _csv_decimal(row.paid),
+                _csv_decimal(row.debt),
+                _csv_decimal(row.overdue),
+                _csv_decimal(row.buckets["current"]),
+                _csv_decimal(row.buckets["days_1_30"]),
+                _csv_decimal(row.buckets["days_31_60"]),
+                _csv_decimal(row.buckets["days_61_90"]),
+                _csv_decimal(row.buckets["days_90_plus"]),
+                row.oldest_due.strftime("%d.%m.%Y") if row.oldest_due else "",
+                row.last_payment.strftime("%d.%m.%Y") if row.last_payment else "",
+            ]
+        )
+    return response
 
 
 @landlord_required

@@ -114,6 +114,8 @@ urlpatterns = [
 
     path("payments/", views.payments, name="payments"),
     path("payments/new/", views.payment_new, name="payment_new"),
+    path("receivables/", views.receivables, name="receivables"),
+    path("receivables/export.csv", views.receivables_export, name="receivables_export"),
 
     path("documents/", views.documents, name="documents"),
     path("documents/<int:pk>/", views.document_view, name="document_view"),

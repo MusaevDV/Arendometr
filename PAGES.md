@@ -110,6 +110,8 @@
 │   └── /manage/accruals/<id>/issue/   POST: выставить + документы
 ├── /manage/payments/          Оплаты
 │   └── /manage/payments/new/          Внести оплату
+├── /manage/receivables/       Реестр дебиторки: сроки, просрочка, возраст долга
+│   └── /manage/receivables/export.csv  Экспорт CSV с текущими фильтрами
 └── /manage/documents/         Закрывающие документы (список, открыть)
 ```
 
@@ -222,6 +224,8 @@ Django-админка остаётся расширенным справочни
 | 57 | Новый документ объекта | `/manage/buildings/<id>/documents/new/` | `manage:building_document_create` | тип, номер, даты, файл |
 | 58 | Изменение документа | `/manage/buildings/<id>/documents/<id>/edit/` | `manage:building_document_edit` | — |
 | 59 | Удаление документа | `/manage/buildings/<id>/documents/<id>/delete/` | `manage:building_document_delete` | POST |
+| 60 | Дебиторка | `/manage/receivables/` | `manage:receivables` | реестр долгов на дату, возраст, фильтры |
+| 61 | Экспорт дебиторки | `/manage/receivables/export.csv` | `manage:receivables_export` | CSV с учётом фильтров |
 
 ## Права доступа
 

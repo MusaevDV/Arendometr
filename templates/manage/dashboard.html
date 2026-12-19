@@ -43,7 +43,7 @@
   <section class="card table-card">
     <div class="card-head-inline">
       <h2 class="card-title">Долги по договорам</h2>
-      <a class="link" href="{% url 'manage:accruals' %}">Все начисления →</a>
+      <span><a class="link" href="{% url 'manage:accruals' %}">Все начисления →</a> · <a class="link" href="{% url 'manage:receivables' %}">Дебиторка →</a></span>
     </div>
     {% if debt_rows %}
     <table class="table">

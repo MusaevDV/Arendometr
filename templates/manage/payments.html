@@ -8,6 +8,7 @@
     <p class="muted">Поступления по договорам и их привязка к начислениям</p>
   </div>
   <div class="quick-actions">
+    <a class="btn" href="{% url 'manage:receivables' %}">Дебиторка</a>
     {% if owner_perms.finance %}<a class="btn btn-primary" href="{% url 'manage:payment_new' %}">Внести оплату</a>{% endif %}
   </div>
 </div>

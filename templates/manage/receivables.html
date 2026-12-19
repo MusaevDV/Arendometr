@@ -1,0 +1,118 @@
+{% extends "manage/base.html" %}
+{% load money %}
+{% block title %}Дебиторка — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Дебиторская задолженность</h1>
+    <p class="muted">
+      Начисления, оплаты и просрочка по договорам на {{ as_of|date:"d.m.Y" }}
+    </p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn" href="{% url 'manage:payments' %}">Оплаты</a>
+    <a class="btn" href="{% url 'manage:receivables_export' %}?{{ request.GET.urlencode }}">Экспорт CSV</a>
+  </div>
+</div>
+
+<form method="get" class="filter-form">
+  <label class="field">
+    <span>Здание</span>
+    <select name="building">
+      <option value="">Все доступные здания</option>
+      {% for building in buildings %}
+        <option value="{{ building.pk }}"{% if building_filter and building_filter.pk == building.pk %} selected{% endif %}>{{ building.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">
+    <span>На дату</span>
+    <input type="date" name="as_of" value="{{ as_of|date:'Y-m-d' }}">
+  </label>
+  <label class="field">
+    <span>Показывать</span>
+    <select name="show">
+      <option value="debt"{% if show == 'debt' %} selected{% endif %}>Только с долгом</option>
+      <option value="all"{% if show == 'all' %} selected{% endif %}>Все договоры</option>
+    </select>
+  </label>
+  <button class="btn" type="submit">Показать</button>
+</form>
+
+<div class="stats">
+  <div class="stat">
+    <span class="stat-label">Начислено</span>
+    <span class="stat-value">{{ summary.accrued|money }} ₽</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Оплачено</span>
+    <span class="stat-value">{{ summary.paid|money }} ₽</span>
+  </div>
+  <div class="stat {% if summary.debt > 0 %}stat-warn{% endif %}">
+    <span class="stat-label">Задолженность</span>
+    <span class="stat-value">{{ summary.debt|money }} ₽</span>
+    <span class="muted small">{{ debtor_count }} договоров с долгом</span>
+  </div>
+  <div class="stat {% if summary.overdue > 0 %}stat-warn{% endif %}">
+    <span class="stat-label">Просрочено</span>
+    <span class="stat-value">{{ summary.overdue|money }} ₽</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Аванс / переплата</span>
+    <span class="stat-value">{{ summary.advance|money }} ₽</span>
+  </div>
+</div>
+
+<section class="card table-card">
+  <h2 class="card-title">Возраст долга</h2>
+  <table class="table">
+    <thead>
+      <tr>{% for bucket in bucket_rows %}<th class="num">{{ bucket.label }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      <tr>{% for bucket in bucket_rows %}<td class="num">{{ bucket.amount|money }} ₽</td>{% endfor %}</tr>
+    </tbody>
+  </table>
+  <p class="field-help">
+    Срок оплаты — день оплаты из договора в месяце начисления. Платёж, привязанный
+    к начислению, закрывает его; остаток и оплаты без привязки распределяются
+    по самым старым открытым начислениям договора.
+  </p>
+</section>
+
+<section class="card table-card" style="margin-top:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Реестр</h2>
+    <span class="muted small">Показано договоров: {{ rows|length }}</span>
+  </div>
+  {% if rows %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Договор</th><th>Арендатор</th><th>Объект</th>
+        <th class="num">Начислено</th><th class="num">Оплачено</th>
+        <th class="num">Долг</th><th class="num">Просрочено</th>
+        <th>Ближайший срок</th><th>Последняя оплата</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><a class="link" href="{% url 'manage:contract_detail' row.contract.pk %}">№ {{ row.contract.number }}</a></td>
+        <td>{{ row.contract.tenant.display_name }}</td>
+        <td>{{ row.contract.premises.building.name }}, пом. {{ row.contract.premises.number }}</td>
+        <td class="num">{{ row.accrued|money }} ₽</td>
+        <td class="num">{{ row.paid|money }} ₽</td>
+        <td class="num {% if row.debt > 0 %}text-danger{% endif %}"><strong>{{ row.debt|money }} ₽</strong></td>
+        <td class="num {% if row.overdue > 0 %}text-danger{% endif %}">{{ row.overdue|money }} ₽</td>
+        <td>{% if row.oldest_due %}{{ row.oldest_due|date:"d.m.Y" }}{% else %}—{% endif %}</td>
+        <td>{% if row.last_payment %}{{ row.last_payment|date:"d.m.Y" }}{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <div class="empty">На выбранную дату дебиторской задолженности нет.</div>
+  {% endif %}
+</section>
+{% endblock %}

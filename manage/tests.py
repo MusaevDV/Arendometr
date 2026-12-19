@@ -12,6 +12,7 @@ from django.urls import reverse
 
 from accounts.models import OwnerMembership
 from billing.models import Accrual, AccrualLine, Payment
+from billing.receivables import contract_receivables
 from billing.services import build_accrual
 from buildings.models import Building, BuildingDocument, LandPlot, Landlord, Premises
 from contracts.models import Contract, Tenant
@@ -304,6 +305,8 @@ class ManagePanelUrls:
             reverse("manage:accrual_create"),
             reverse("manage:payments"),
             reverse("manage:payment_new"),
+            reverse("manage:receivables"),
+            reverse("manage:receivables_export"),
             reverse("manage:documents"),
             reverse("manage:landlords"),
             reverse("manage:landlord_edit", args=[self.landlord.pk]),
@@ -983,6 +986,90 @@ class FinancePanelTests(ManageBase):
         self.assertEqual(accrual.documents.count(), 2)
 
 
+class ReceivablesTests(ManageBase):
+    def setUp(self):
+        self.client.force_login(self.landlord_user)
+
+    def test_unlinked_payments_are_allocated_fifo_after_direct(self):
+        previous = Accrual.objects.create(
+            contract=self.contract, period=PREV, total_amount=Decimal("30000.00")
+        )
+        current = Accrual.objects.create(
+            contract=self.contract, period=PERIOD, total_amount=Decimal("100000.00")
+        )
+        Payment.objects.create(
+            contract=self.contract, accrual=current,
+            paid_on=date(2026, 11, 15), amount=Decimal("5000.00"),
+        )
+        rows = contract_receivables(
+            Contract.objects.filter(pk=self.contract.pk)
+            .prefetch_related("accruals", "payments"),
+            as_of=date(2026, 12, 31),
+        )
+        row = rows[0]
+        residuals = {
+            item["accrual"].period: item["residual"] for item in row.open_items
+        }
+        self.assertEqual(residuals[PREV], Decimal("30000.00"))
+        self.assertEqual(residuals[PERIOD], Decimal("95000.00"))
+        self.assertEqual(row.debt, Decimal("125000.00"))
+        self.assertEqual(row.overdue, Decimal("125000.00"))
+        self.assertEqual(row.buckets["days_61_90"], Decimal("30000.00"))
+        self.assertEqual(row.buckets["days_31_60"], Decimal("95000.00"))
+
+        Payment.objects.create(
+            contract=self.contract, paid_on=date(2026, 11, 20),
+            amount=Decimal("20000.00"),
+        )
+        rows = contract_receivables(
+            Contract.objects.filter(pk=self.contract.pk)
+            .prefetch_related("accruals", "payments"),
+            as_of=date(2026, 12, 31),
+        )
+        row = rows[0]
+        residuals = {
+            item["accrual"].period: item["residual"] for item in row.open_items
+        }
+        self.assertEqual(residuals[PREV], Decimal("10000.00"))
+        self.assertEqual(residuals[PERIOD], Decimal("95000.00"))
+        self.assertEqual(row.debt, Decimal("105000.00"))
+        self.assertEqual(previous.pk, row.open_items[0]["accrual"].pk)
+
+    def test_due_date_uses_contract_payment_day(self):
+        self.contract.payment_day = 15
+        self.contract.save(update_fields=["payment_day"])
+        accrual = Accrual.objects.create(
+            contract=self.contract, period=date(2026, 2, 1),
+            total_amount=Decimal("1000.00"),
+        )
+        self.assertEqual(accrual.due_date, date(2026, 2, 15))
+        self.assertEqual(accrual.days_overdue(date(2026, 2, 20)), 5)
+
+    def test_receivables_page_and_csv_export(self):
+        build_accrual(self.contract, PERIOD)
+        Payment.objects.create(
+            contract=self.contract, paid_on=date(2026, 11, 5),
+            amount=Decimal("25000.00"),
+        )
+        response = self.client.get(
+            reverse("manage:receivables"), {"as_of": "2026-11-30"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Дебиторская задолженность")
+        self.assertContains(response, "Петров")
+        self.assertEqual(response.context["summary"]["debt"], Decimal("75000.00"))
+        self.assertEqual(response.context["summary"]["overdue"], Decimal("75000.00"))
+        response = self.client.get(
+            reverse("manage:receivables_export"), {"as_of": "2026-11-30"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
+        body = response.content.decode("utf-8-sig")
+        self.assertIn("Арендатор", body)
+        self.assertIn("Петров", body)
+        self.assertIn("75000,00", body)
+
+
 class TeamPanelTests(ManageBase):
     @classmethod
     def setUpTestData(cls):
@@ -1264,3 +1351,19 @@ class OwnerIsolationTests(ManageBase):
         self.assertFalse(
             Accrual.objects.filter(contract=self.other_contract, period=PERIOD).exists()
         )
+
+    def test_receivables_registry_is_limited_to_owner(self):
+        build_accrual(self.contract, PERIOD)
+        build_accrual(self.other_contract, PERIOD)
+        response = self.client.get(
+            reverse("manage:receivables"),
+            {"as_of": "2026-11-30", "show": "all"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.tenant.name)
+        self.assertNotContains(response, self.other_tenant.name)
+        export = self.client.get(
+            reverse("manage:receivables_export"),
+            {"as_of": "2026-11-30", "show": "all"},
+        )
+        self.assertNotIn(self.other_tenant.name, export.content.decode("utf-8-sig"))

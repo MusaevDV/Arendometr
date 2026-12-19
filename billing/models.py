@@ -1,4 +1,6 @@
 from decimal import Decimal
+from calendar import monthrange
+from datetime import date
 
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -81,6 +83,17 @@ class Accrual(models.Model):
     @property
     def debt(self) -> Decimal:
         return self.total_amount - self.paid_amount
+
+    @property
+    def due_date(self) -> date:
+        """Срок оплаты по договору в месяце начисления."""
+        last_day = monthrange(self.period.year, self.period.month)[1]
+        payment_day = min(self.contract.payment_day or 1, last_day)
+        return date(self.period.year, self.period.month, payment_day)
+
+    def days_overdue(self, as_of: date | None = None) -> int:
+        as_of = as_of or timezone.localdate()
+        return max(0, (as_of - self.due_date).days)
 
     def issue(self, save: bool = True):
         self.status = self.Status.ISSUED
