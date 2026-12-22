@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Sum
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -20,6 +21,11 @@ from contracts.models import Contract, TenantMembership
 from documents.models import ClosingDocument
 from metering.models import Meter
 from maxbot.models import MaxLinkToken
+from notifications.models import Notification
+from notifications.services import (
+    absolute_url,
+    send_invitation_email,
+)
 
 from .forms import MeterReadingForm, TenantMembershipForm, TenantTeamCreateForm
 from maxbot.services import create_user_link, link_url
@@ -66,6 +72,22 @@ def tenant_required(view):
         return view(request, *args, **kwargs)
 
     return wrapper
+
+
+@tenant_required
+def notifications(request):
+    queryset = Notification.objects.filter(user=request.user).order_by(
+        "-created_at", "-pk"
+    )
+    unread_count = queryset.filter(read_at__isnull=True).count()
+    items = list(queryset[:200])
+    if unread_count:
+        queryset.filter(read_at__isnull=True).update(read_at=timezone.now())
+    return render(
+        request,
+        "portal/notifications.html",
+        {"notifications": items, "unread_count": unread_count},
+    )
 
 
 def _contracts_for(request):
@@ -318,11 +340,25 @@ def team_create(request):
         if tenant.user_id is None:
             tenant.user = user
             tenant.save(update_fields=["user"])
+        invited = send_invitation_email(
+            user,
+            password,
+            context_label=f"личный кабинет арендатора «{tenant.display_name}»",
+            login_url=absolute_url(reverse("login")),
+        )
         messages.success(
             request,
             f"Сотрудник добавлен. Логин: {user.username}, пароль: {password}. "
             "Пароль показывается один раз — передайте его сотруднику.",
         )
+        if invited:
+            messages.info(request, f"Приглашение отправлено на {user.email}.")
+        else:
+            messages.warning(
+                request,
+                "Письмо с приглашением не отправлено — проверьте настройки почты. "
+                "Логин и пароль показаны выше.",
+            )
         return redirect("portal:team")
     return render(
         request,

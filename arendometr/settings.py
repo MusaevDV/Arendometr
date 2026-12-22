@@ -37,6 +37,10 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
+APP_BASE_URL = os.environ.get("APP_BASE_URL") or (
+    "http://localhost:8000" if DEBUG else "https://arendometr.patritex.ru"
+)
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -55,6 +59,7 @@ INSTALLED_APPS = [
     "portal",
     "manage",
     "maxbot",
+    "notifications",
 ]
 
 MIDDLEWARE = [

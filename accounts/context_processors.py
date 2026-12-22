@@ -1,5 +1,6 @@
 from .access import get_membership, get_tenant_membership, tenant_for_user
 from .permissions import PERMISSION_CODES
+from notifications.models import Notification
 
 
 def manage_context(request):
@@ -30,4 +31,7 @@ def portal_context(request):
         "portal_tenant": tenant,
         "portal_membership": membership,
         "portal_can_manage_team": membership.is_director if membership else True,
+        "portal_unread_notifications": Notification.objects.filter(
+            user=user, read_at__isnull=True
+        ).count(),
     }

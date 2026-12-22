@@ -1,6 +1,7 @@
 """Интерфейс арендодателя: дашборд, показания, начисления."""
 
 import csv
+import logging
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from functools import wraps
@@ -54,6 +55,11 @@ from metering.models import (
     UtilityService,
 )
 from metering.services import building_consumption
+from notifications.services import (
+    absolute_url,
+    notify_accrual_issued,
+    send_invitation_email,
+)
 
 from .forms import (
     BuildingForm,
@@ -77,6 +83,7 @@ from .forms import (
 
 MONEY = Decimal("0.01")
 ZERO = Decimal("0")
+logger = logging.getLogger(__name__)
 
 
 def landlord_required(view):
@@ -567,6 +574,10 @@ def accrual_issue(request, pk):
     )
     accrual.issue()
     documents = build_documents(accrual)
+    try:
+        notify_accrual_issued(accrual, documents)
+    except Exception:  # noqa: BLE001 - уведомление не должно ломать выставление
+        logger.exception("Не удалось создать уведомление по начислению %s", accrual.pk)
     if documents:
         messages.success(
             request, f"Начисление выставлено, документов сформировано: {len(documents)}."
@@ -801,11 +812,26 @@ def tenant_create_account(request, pk):
         is_primary=True,
         phone=tenant.phone,
     )
+    invited = send_invitation_email(
+        user,
+        password,
+        context_label=f"личный кабинет арендатора «{tenant.display_name}»",
+        login_url=absolute_url(reverse("login")),
+    )
     messages.success(
         request,
         f"Учётная запись создана: логин {username}, пароль {password}. "
         "Пароль показывается один раз — передайте его арендатору.",
     )
+    if user.email:
+        if invited:
+            messages.info(request, f"Приглашение отправлено на {user.email}.")
+        else:
+            messages.warning(
+                request,
+                "Письмо с приглашением не отправлено — проверьте настройки почты. "
+                "Логин и пароль показаны выше.",
+            )
     return redirect("manage:tenant_detail", pk=pk)
 
 
@@ -928,11 +954,25 @@ def team_create(request):
     form = TeamCreateForm(request.POST or None, owner=request.owner)
     if request.method == "POST" and form.is_valid():
         user, password = form.save()
+        invited = send_invitation_email(
+            user,
+            password,
+            context_label=f"панель собственника «{request.owner.name}»",
+            login_url=absolute_url(reverse("login")),
+        )
         messages.success(
             request,
             f"Сотрудник добавлен. Логин: {user.username}, пароль: {password}. "
             "Пароль показывается один раз — передайте его сотруднику.",
         )
+        if invited:
+            messages.info(request, f"Приглашение отправлено на {user.email}.")
+        else:
+            messages.warning(
+                request,
+                "Письмо с приглашением не отправлено — проверьте настройки почты. "
+                "Логин и пароль показаны выше.",
+            )
         return redirect("manage:team")
     return _render_form(
         request,
@@ -2108,7 +2148,14 @@ def accrual_generate(request):
     if issue:
         for accrual in accruals_list:
             accrual.issue()
-            documents_count += len(build_documents(accrual, force=force))
+            documents = build_documents(accrual, force=force)
+            documents_count += len(documents)
+            try:
+                notify_accrual_issued(accrual, documents)
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "Не удалось создать уведомление по начислению %s", accrual.pk
+                )
     if accruals_list:
         message = f"За {period:%m.%Y} сформировано начислений: {len(accruals_list)}."
         if issue:

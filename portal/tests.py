@@ -17,6 +17,7 @@ from documents.services import build_documents
 from metering.models import Meter, MeterReading, UtilityService
 from equipment.models import ContractEquipment, Equipment
 from maxbot.models import MaxLinkToken
+from notifications.models import Notification
 
 PERIOD = date(2026, 11, 1)
 
@@ -358,6 +359,54 @@ class PortalTests(TestCase):
         link = MaxLinkToken.objects.get(user=member)
         self.assertIsNone(link.tenant)
         self.assertEqual(link.kind, MaxLinkToken.Kind.TENANT)
+
+    @override_settings(
+        MAILERS={
+            "default": {
+                "BACKEND": "django.core.mail.backends.locmem.EmailBackend",
+            }
+        }
+    )
+    def test_team_creation_sends_invitation_email(self):
+        from django.core import mail
+
+        mail.outbox = []
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("portal:team_create"),
+            {
+                "last_name": "Сидоров", "first_name": "Иван",
+                "email": "invited@example.com", "role": "employee",
+                "position": "Мастер", "phone": "",
+                "is_primary": "",
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Приглашение отправлено")
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["invited@example.com"])
+        self.assertIn("Логин: invited@example.com", message.body)
+        self.assertIn("Пароль: ", message.body)
+        self.assertIn("Войти:", message.body)
+
+    def test_notification_center_and_unread_count(self):
+        self.client.force_login(self.user)
+        Notification.objects.create(
+            user=self.user,
+            kind=Notification.Kind.ACCRUAL,
+            title="Начисление за ноябрь",
+            message="Начислено 100 000 ₽.",
+        )
+        response = self.client.get(reverse("portal:dashboard"))
+        self.assertContains(response, "Уведомления (1)")
+        response = self.client.get(reverse("portal:notifications"))
+        self.assertContains(response, "Новых уведомлений: 1")
+        self.assertContains(response, "Начисление за ноябрь")
+        self.assertIsNotNone(Notification.objects.get(user=self.user).read_at)
+        response = self.client.get(reverse("portal:dashboard"))
+        self.assertNotContains(response, "Уведомления (1)")
 
 
 class HealthzTests(TestCase):

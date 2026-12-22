@@ -16,6 +16,7 @@ urlpatterns = [
     path("documents/<int:pk>/", views.document_view, name="document_view"),
     path("payments/", views.payment_create, name="payment_create"),
     path("max/", views.max_link, name="max_link"),
+    path("notifications/", views.notifications, name="notifications"),
     path("team/", views.team, name="team"),
     path("team/new/", views.team_create, name="team_create"),
     path("team/<int:pk>/edit/", views.team_edit, name="team_edit"),

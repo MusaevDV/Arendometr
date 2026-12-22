@@ -13,6 +13,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from billing import services
+from notifications.services import send_reminders
 
 
 class Command(BaseCommand):
@@ -34,6 +35,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         interval = max(options["interval"], 5)
         stop = False
+        last_reminders_date = None
 
         def request_stop(signum, frame):  # noqa: ARG001 - сигнатура обработчика
             nonlocal stop
@@ -61,6 +63,17 @@ class Command(BaseCommand):
                     )
                 for error in errors:
                     self.stderr.write(f"Пропущено: {error}")
+
+            today = timezone.localdate()
+            if last_reminders_date != today:
+                try:
+                    reminders = send_reminders(today)
+                except Exception as exc:  # noqa: BLE001 - планировщик не должен падать
+                    self.stderr.write(f"Ошибка напоминаний: {exc}")
+                else:
+                    if reminders:
+                        self.stdout.write(f"Создано уведомлений: {len(reminders)}")
+                last_reminders_date = today
 
             if options["once"]:
                 break

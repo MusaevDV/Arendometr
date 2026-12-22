@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Уведомления — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Уведомления</h1>
+    <p class="muted">Начисления, документы, показания и оплаты</p>
+  </div>
+</div>
+
+{% if notifications %}
+  {% if unread_count %}<div class="alert alert-info">Новых уведомлений: {{ unread_count }}. Отмечены прочитанными.</div>{% endif %}
+  <section class="card">
+    <ul class="plain-list">
+      {% for notification in notifications %}
+      <li>
+        <span class="badge badge-inactive">{{ notification.get_kind_display }}</span>
+        {% if notification.url %}<a class="link" href="{{ notification.url }}"><strong>{{ notification.title }}</strong></a>
+        {% else %}<strong>{{ notification.title }}</strong>{% endif %}
+        <div>{{ notification.message|linebreaksbr }}</div>
+        <div class="muted small">{{ notification.created_at|date:"d.m.Y H:i" }}</div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% else %}
+  <div class="card empty">Уведомлений пока нет.</div>
+{% endif %}
+{% endblock %}

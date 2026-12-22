@@ -1,6 +1,7 @@
 from django.contrib import admin, messages
 
 from documents.services import build_documents
+from notifications.services import notify_accrual_issued
 
 from .models import (
     Accrual,
@@ -102,7 +103,9 @@ class AccrualAdmin(admin.ModelAdmin):
         documents = 0
         for accrual in queryset.select_related("contract__tenant", "contract__premises__building"):
             accrual.issue()
-            documents += len(build_documents(accrual))
+            accrual_documents = build_documents(accrual)
+            documents += len(accrual_documents)
+            notify_accrual_issued(accrual, accrual_documents)
         self.message_user(
             request,
             f"Выставлено: {queryset.count()}, документов сформировано: {documents}.",
@@ -113,7 +116,9 @@ class AccrualAdmin(admin.ModelAdmin):
     def make_documents(self, request, queryset):
         documents = 0
         for accrual in queryset.select_related("contract__tenant", "contract__premises__building"):
-            documents += len(build_documents(accrual, force=True))
+            accrual_documents = build_documents(accrual, force=True)
+            documents += len(accrual_documents)
+            notify_accrual_issued(accrual, accrual_documents)
         self.message_user(
             request, f"Сформировано документов: {documents}.", level=messages.SUCCESS
         )

@@ -17,6 +17,7 @@
         <a href="{% url 'portal:readings' %}">Показания</a>
         <a href="{% url 'portal:documents' %}">Документы</a>
         <a href="{% url 'portal:max_link' %}">MAX-бот</a>
+        <a href="{% url 'portal:notifications' %}">Уведомления{% if portal_unread_notifications %} ({{ portal_unread_notifications }}){% endif %}</a>
         {% if portal_can_manage_team %}<a href="{% url 'portal:team' %}">Команда</a>{% endif %}
       </nav>
       <div class="userbox">

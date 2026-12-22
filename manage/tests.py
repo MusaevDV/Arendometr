@@ -35,6 +35,8 @@ from metering.models import (
     ServiceCharge,
     UtilityService,
 )
+from notifications.models import Notification
+from notifications.services import send_reminders
 
 PERIOD = date(2026, 11, 1)
 PREV = date(2026, 10, 1)
@@ -1060,6 +1062,69 @@ class FinancePanelTests(ManageBase):
         self.assertEqual(accrual.status, Accrual.Status.ISSUED)
         self.assertEqual(accrual.total_amount, Decimal("100000.00"))
         self.assertEqual(accrual.documents.count(), 2)
+
+    def test_accrual_issue_notifies_tenant_once(self):
+        accrual = build_accrual(self.contract, PERIOD)
+        response = self.client.post(
+            reverse("manage:accrual_issue", args=[accrual.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        notifications_list = Notification.objects.filter(
+            user=self.tenant_user, kind=Notification.Kind.ACCRUAL
+        )
+        self.assertEqual(notifications_list.count(), 1)
+        notification = notifications_list.get()
+        self.assertIn(self.contract.number, notification.message)
+        self.assertIn("Документы:", notification.message)
+        self.assertEqual(
+            notification.url,
+            reverse("portal:accrual_detail", args=[accrual.pk]),
+        )
+        self.client.post(reverse("manage:accrual_issue", args=[accrual.pk]))
+        self.assertEqual(
+            Notification.objects.filter(
+                user=self.tenant_user, kind=Notification.Kind.ACCRUAL
+            ).count(),
+            1,
+        )
+
+
+class NotificationReminderTests(ManageBase):
+    @override_settings(
+        MAILERS={
+            "default": {
+                "BACKEND": "django.core.mail.backends.locmem.EmailBackend",
+            }
+        }
+    )
+    def test_reminders_create_once_per_period_and_email(self):
+        from django.core import mail
+
+        mail.outbox = []
+        self.tenant_user.email = "tenant@example.com"
+        self.tenant_user.save(update_fields=["email"])
+        build_accrual(self.contract, PERIOD)
+        created = send_reminders(date(2026, 11, 20))
+        kinds = sorted(
+            notification.kind
+            for notification in created
+            if notification.user_id == self.tenant_user.pk
+        )
+        self.assertEqual(kinds, ["payment", "reading"])
+        self.assertEqual(len(mail.outbox), 2)
+        notification = Notification.objects.filter(
+            user=self.tenant_user, kind=Notification.Kind.PAYMENT
+        ).get()
+        self.assertIn(self.contract.number, notification.message)
+        self.assertIn("просроченная задолженность", notification.message)
+
+        again = send_reminders(date(2026, 11, 21))
+        self.assertEqual(
+            [n for n in again if n.user_id == self.tenant_user.pk], []
+        )
+        self.assertEqual(
+            Notification.objects.filter(user=self.tenant_user).count(), 2
+        )
 
 
 class ReceivablesTests(ManageBase):
