@@ -34,6 +34,9 @@
   border-radius: 9px;
   font-size: 14px;
   border-left: 3px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .sidebar-nav a:hover { background: rgba(255, 255, 255, .07); color: #fff; text-decoration: none; }
 .sidebar-nav a.active {
@@ -44,7 +47,7 @@
 }
 
 .sidebar-links { margin-top: 22px; display: flex; flex-direction: column; gap: 6px; }
-.sidebar-links a { color: #8fa5b6; font-size: 13px; padding: 4px 12px; }
+.sidebar-links a { color: #8fa5b6; font-size: 13px; padding: 4px 12px; display: inline-flex; align-items: center; gap: 6px; }
 .sidebar-links a:hover { color: #fff; text-decoration: none; }
 
 .sidebar-user {
@@ -62,6 +65,9 @@
   font: inherit;
   font-size: 13px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .sidebar-logout:hover { background: rgba(255, 255, 255, .1); color: #fff; }
 
@@ -247,6 +253,7 @@
 .inn-kind-choice[hidden] { display: none; }
 .inn-kind-choice label { display: inline-flex; align-items: center; gap: 5px; }
 .field-error input, .field-error select, .field-error textarea { border-color: var(--danger); }
+.field-hidden { display: none !important; }
 .calc-preview {
   margin-top: 14px;
   padding: 10px 12px;

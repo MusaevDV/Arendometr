@@ -1,0 +1,57 @@
+{% extends "manage/base.html" %}
+{% block title %}Тарифы по месяцам — {{ service.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="link muted back-link" href="{% url 'manage:services' %}">← Назад к услугам</a>
+    <h1>Тарифы по месяцам</h1>
+    <p class="muted">{{ service.building.name }} · {{ service.name }} · по счётчику</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn" href="{% url 'manage:service_edit' service.pk %}">Изменить услугу</a>
+  </div>
+</div>
+
+<div class="alert alert-info">
+  Для каждого месяца можно задать свой тариф. Если месяца нет в списке, используется
+  базовый тариф услуги: <strong>{{ service.tariff|floatformat:"-4" }} ₽/{{ service.unit }}</strong>.
+  Повторный ввод того же месяца заменит тариф.
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <h2 class="card-title">Добавить или изменить тариф</h2>
+    <form method="post" class="form">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="alert alert-error">{{ form.non_field_errors }}</div>
+      {% endif %}
+      {% for field in form %}
+        {% include "manage/_field.html" %}
+      {% endfor %}
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Сохранить тариф</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card table-card">
+    <h2 class="card-title">Сохранённые тарифы</h2>
+    {% if tariffs %}
+    <table class="table">
+      <thead><tr><th>Месяц</th><th class="num">Тариф</th></tr></thead>
+      <tbody>
+        {% for item in tariffs %}
+        <tr>
+          <td>{{ item.period|date:"m.Y" }}</td>
+          <td class="num">{{ item.tariff|floatformat:"-4" }} ₽/{{ service.unit }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">Отдельных тарифов пока нет — используется базовый.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

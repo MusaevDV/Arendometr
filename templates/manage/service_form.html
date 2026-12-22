@@ -1,0 +1,30 @@
+{% extends "manage/form_page.html" %}
+{% block extra %}
+<script>
+(function () {
+  const allocation = document.getElementById("id_allocation");
+  if (!allocation) return;
+  const unitField = document.getElementById("id_unit");
+  const tariffField = document.getElementById("id_tariff");
+  if (!unitField || !tariffField) return;
+  const grid = unitField.closest(".form-grid");
+  const note = document.createElement("div");
+  note.className = "alert alert-info field-wide service-area-note";
+  note.hidden = true;
+  note.innerHTML =
+    "Для распределения <strong>«По площади»</strong> единица измерения и тариф не нужны. " +
+    "Доля считается автоматически: площадь договора ÷ площадь сдачи здания × 100%. " +
+    "Общая стоимость услуги за месяц вводится в разделе «Начисления по зданию».";
+  if (grid) grid.appendChild(note);
+
+  function update() {
+    const areaShare = allocation.value === "area_share";
+    unitField.closest(".field").classList.toggle("field-hidden", areaShare);
+    tariffField.closest(".field").classList.toggle("field-hidden", areaShare);
+    note.hidden = !areaShare;
+  }
+  allocation.addEventListener("change", update);
+  update();
+})();
+</script>
+{% endblock %}

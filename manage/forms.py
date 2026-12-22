@@ -15,7 +15,7 @@ from billing.models import (
 from buildings.models import Building, BuildingDocument, LandPlot, Landlord, Premises
 from contracts.models import Contract, Tenant
 from equipment.models import ContractEquipment, Equipment
-from metering.models import BuildingMeter, Meter, UtilityService
+from metering.models import BuildingMeter, Meter, UtilityService, UtilityTariff
 
 DATE_WIDGET = forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})
 MONEY_WIDGET = forms.NumberInput(attrs={"step": "0.01", "inputmode": "decimal"})
@@ -217,9 +217,12 @@ class ContractEquipmentForm(forms.ModelForm):
 
     def __init__(self, *args, owner, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["equipment"].queryset = Equipment.objects.filter(
-            owner=owner
-        ).order_by("name")
+        available = Equipment.objects.filter(owner=owner, is_archived=False)
+        if self.instance.pk and self.instance.equipment_id:
+            available = Equipment.objects.filter(
+                Q(owner=owner, is_archived=False) | Q(pk=self.instance.equipment_id)
+            )
+        self.fields["equipment"].queryset = available.order_by("name")
 
 
 class UtilityServiceForm(forms.ModelForm):
@@ -233,6 +236,31 @@ class UtilityServiceForm(forms.ModelForm):
     def __init__(self, *args, buildings, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["building"].queryset = buildings.order_by("name")
+        self.fields["allocation"].help_text = (
+            "Для «По площади» тариф и единица не нужны: программа сама считает "
+            "долю договора от площади сдачи здания."
+        )
+        self.fields["unit"].help_text = "Только для распределения «По счётчику»."
+        self.fields["tariff"].help_text = (
+            "Для «По счётчику». Для отдельного месяца можно задать свой тариф "
+            "на странице «Тарифы по месяцам»."
+        )
+
+
+class UtilityTariffForm(forms.ModelForm):
+    period = forms.DateField(
+        label="Месяц",
+        widget=forms.DateInput(format="%Y-%m", attrs={"type": "month"}),
+        input_formats=["%Y-%m"],
+    )
+
+    class Meta:
+        model = UtilityTariff
+        fields = ("period", "tariff")
+        widgets = {"tariff": PERCENT_WIDGET}
+
+    def clean_period(self):
+        return self.cleaned_data["period"].replace(day=1)
 
 
 def _services_for_meter(instance, buildings):

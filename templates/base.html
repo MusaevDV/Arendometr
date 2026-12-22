@@ -1,24 +1,26 @@
-{% load static %}<!doctype html>
+{% load static icons %}<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Арендометр{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
 </head>
 <body>
+{% include "includes/icons.html" %}
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="{% url 'portal:dashboard' %}">Аренд<span>о</span>метр</a>
+    <a class="brand" href="{% url 'portal:dashboard' %}">{% icon "building" extra_class="brand-icon" %}Аренд<span>о</span>метр</a>
     {% if user.is_authenticated and portal_tenant %}
       <nav class="nav">
-        <a href="{% url 'portal:contracts' %}">Договоры</a>
-        <a href="{% url 'portal:accruals' %}">Начисления</a>
-        <a href="{% url 'portal:readings' %}">Показания</a>
-        <a href="{% url 'portal:documents' %}">Документы</a>
-        <a href="{% url 'portal:max_link' %}">MAX-бот</a>
-        <a href="{% url 'portal:notifications' %}">Уведомления{% if portal_unread_notifications %} ({{ portal_unread_notifications }}){% endif %}</a>
-        {% if portal_can_manage_team %}<a href="{% url 'portal:team' %}">Команда</a>{% endif %}
+        <a href="{% url 'portal:contracts' %}">{% icon "file-text" %}Договоры</a>
+        <a href="{% url 'portal:accruals' %}">{% icon "receipt" %}Начисления</a>
+        <a href="{% url 'portal:readings' %}">{% icon "clipboard" %}Показания</a>
+        <a href="{% url 'portal:documents' %}">{% icon "folder" %}Документы</a>
+        <a href="{% url 'portal:max_link' %}">{% icon "message-circle" %}MAX-бот</a>
+        <a href="{% url 'portal:notifications' %}">{% icon "bell" %}Уведомления{% if portal_unread_notifications %} ({{ portal_unread_notifications }}){% endif %}</a>
+        {% if portal_can_manage_team %}<a href="{% url 'portal:team' %}">{% icon "users" %}Команда</a>{% endif %}
       </nav>
       <div class="userbox">
         <span class="user-name">{{ portal_tenant.display_name }}</span>
@@ -45,5 +47,6 @@
 <footer class="footer">
   <span>Арендометр — управление арендой помещений</span>
 </footer>
+<script src="{% static 'js/ui.js' %}" defer></script>
 </body>
 </html>

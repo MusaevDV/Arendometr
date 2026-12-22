@@ -58,6 +58,7 @@ from metering.models import (
     MeterReading,
     ServiceCharge,
     UtilityService,
+    UtilityTariff,
 )
 from metering.services import building_consumption
 from notifications.services import (
@@ -84,6 +85,7 @@ from .forms import (
     TaxChargeForm,
     TenantForm,
     UtilityServiceForm,
+    UtilityTariffForm,
 )
 
 MONEY = Decimal("0.01")
@@ -1841,7 +1843,7 @@ def contract_equipment_delete(request, contract_pk, pk):
 @landlord_required
 def equipment(request):
     equipment_list = list(
-        Equipment.objects.filter(owner=request.owner).prefetch_related(
+        Equipment.objects.filter(owner=request.owner, is_archived=False).prefetch_related(
             Prefetch(
                 "contract_items",
                 queryset=ContractEquipment.objects.filter(
@@ -1863,6 +1865,29 @@ def equipment(request):
         "manage/equipment.html",
         {"section": "equipment", "rows": rows},
     )
+
+
+@landlord_required
+@owner_permission_required("equipment")
+@require_POST
+def equipment_archive(request, pk):
+    item = get_object_or_404(
+        Equipment, pk=pk, owner=request.owner, is_archived=False
+    )
+    if item.is_rented:
+        messages.warning(
+            request,
+            "Нельзя архивировать оборудование в действующей аренде. "
+            "Сначала завершите позицию в договоре.",
+        )
+        return redirect("manage:equipment")
+    item.archive()
+    messages.success(
+        request,
+        f"Оборудование «{item.name}» архивировано. "
+        "Восстановить можно в админке в разделе «Оборудование».",
+    )
+    return redirect("manage:equipment")
 
 
 @landlord_required
@@ -1964,6 +1989,7 @@ def service_create(request):
         section="services",
         back_url=reverse("manage:services"),
         next_url=_safe_next(request, ""),
+        template="manage/service_form.html",
     )
 
 
@@ -1990,6 +2016,52 @@ def service_edit(request, pk):
         section="services",
         back_url=reverse("manage:services"),
         next_url=_safe_next(request, ""),
+        template="manage/service_form.html",
+    )
+
+
+@landlord_required
+@owner_permission_required("metering")
+def service_tariffs(request, pk):
+    service = get_object_or_404(
+        UtilityService.objects.select_related("building"),
+        pk=pk,
+        building_id__in=request.building_ids,
+    )
+    if service.allocation != UtilityService.Allocation.METER:
+        messages.warning(
+            request,
+            "Для распределения «По площади» тариф не используется: "
+            "сумма по зданию делится автоматически по площади сдачи.",
+        )
+        return redirect("manage:service_edit", pk=service.pk)
+
+    form = UtilityTariffForm(
+        request.POST or None,
+        initial={"period": timezone.localdate().replace(day=1)},
+    )
+    if request.method == "POST" and form.is_valid():
+        tariff = form.cleaned_data["tariff"]
+        period = form.cleaned_data["period"]
+        UtilityTariff.objects.update_or_create(
+            service=service,
+            period=period,
+            defaults={"tariff": tariff},
+        )
+        messages.success(
+            request,
+            f"Тариф на {period:%m.%Y} сохранён: {tariff} ₽ за {service.unit}.",
+        )
+        return redirect("manage:service_tariffs", pk=service.pk)
+    return render(
+        request,
+        "manage/service_tariffs.html",
+        {
+            "section": "services",
+            "service": service,
+            "tariffs": list(service.tariffs.order_by("-period")),
+            "form": form,
+        },
     )
 
 
@@ -2114,7 +2186,7 @@ def building_meter_create(request):
         request,
         form,
         title="Новый общедомовой счётчик",
-        subtitle="Один счётчик на услугу здания; нужен для услуг «по доле площади»",
+        subtitle="Один счётчик на услугу здания; учитывает расход для услуг «По площади»",
         section="meters",
         back_url=reverse("manage:meters"),
         next_url=_safe_next(request, ""),
@@ -2216,9 +2288,6 @@ def building_charges(request):
     rows = []
     for service in services_list:
         consumption = building_consumption(service, period)
-        meter_cost = None
-        if consumption is not None and service.tariff:
-            meter_cost = (consumption * service.tariff).quantize(MONEY)
         rows.append(
             {
                 "service": service,
@@ -2226,7 +2295,6 @@ def building_charges(request):
                 "consumption": consumption,
                 "has_consumption": consumption is not None,
                 "meter": getattr(service, "building_meter", None),
-                "meter_cost": meter_cost,
             }
         )
     return render(

@@ -86,10 +86,12 @@ urlpatterns = [
     path("equipment/", views.equipment, name="equipment"),
     path("equipment/new/", views.equipment_create, name="equipment_create"),
     path("equipment/<int:pk>/edit/", views.equipment_edit, name="equipment_edit"),
+    path("equipment/<int:pk>/archive/", views.equipment_archive, name="equipment_archive"),
 
     path("services/", views.services, name="services"),
     path("services/new/", views.service_create, name="service_create"),
     path("services/<int:pk>/edit/", views.service_edit, name="service_edit"),
+    path("services/<int:pk>/tariffs/", views.service_tariffs, name="service_tariffs"),
 
     path("meters/", views.meters, name="meters"),
     path("meters/new/", views.meter_create, name="meter_create"),

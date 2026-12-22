@@ -100,17 +100,19 @@
 │   └── /manage/contracts/<id>/edit/   Редактирование
 ├── /manage/equipment/         Оборудование
 │   ├── /manage/equipment/new/
-│   └── /manage/equipment/<id>/edit/
+│   ├── /manage/equipment/<id>/edit/
+│   └── /manage/equipment/<id>/archive/  POST: мягкая архивация
 ├── /manage/services/          Услуги и тарифы здания
 │   ├── /manage/services/new/          Новая услуга
-│   └── /manage/services/<id>/edit/    Редактирование
+│   ├── /manage/services/<id>/edit/    Редактирование
+│   └── /manage/services/<id>/tariffs/ Тарифы по месяцам (по счётчику)
 ├── /manage/meters/            Счётчики (индивидуальные и общедомовые)
 │   ├── /manage/meters/new/            Новый счётчик
 │   └── /manage/meters/<id>/edit/      Редактирование
 ├── /manage/building-meters/new/       Новый общедомовой счётчик
 ├── /manage/building-meters/<id>/edit/ Редактирование общедомового счётчика
 ├── /manage/readings/          Показания: массовый ввод за месяц
-├── /manage/building-charges/  Ручные суммы по услугам «по доле площади»
+├── /manage/building-charges/  Ручные суммы по услугам «По площади»
 ├── /manage/accruals/          Начисления по периодам
 │   ├── /manage/accruals/generate/     Сформировать за месяц
 │   ├── /manage/accruals/<id>/         Карточка начисления
@@ -283,6 +285,8 @@ Django-админка остаётся расширенным справочни
 | 77 | CSV кредиторки | `/manage/reports/payables.csv` | `manage:report_payables_csv` | по зданию |
 | 78 | CSV налогов | `/manage/reports/taxes.csv` | `manage:report_taxes_csv` | по зданию |
 | 79 | Поиск по ИНН | `/manage/dadata/inn/` | `manage:inn_lookup` | GET JSON для кнопки «Заполнить по ИНН» в формах арендатора и собственника |
+| 80 | Тарифы по месяцам | `/manage/services/<id>/tariffs/` | `manage:service_tariffs` | месячные тарифы услуги «По счётчику» |
+| 81 | Архив оборудования | `/manage/equipment/<id>/archive/` | `manage:equipment_archive` | POST: скрыть свободное оборудование; вернуть через админку |
 
 ## Права доступа
 

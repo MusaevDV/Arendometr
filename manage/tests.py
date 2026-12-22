@@ -36,9 +36,12 @@ from metering.models import (
     MeterReading,
     ServiceCharge,
     UtilityService,
+    UtilityTariff,
 )
 from notifications.models import Notification
 from notifications.services import send_reminders
+
+from .forms import ContractEquipmentForm
 
 PERIOD = date(2026, 11, 1)
 PREV = date(2026, 10, 1)
@@ -203,13 +206,16 @@ class AccrualTests(ManageBase):
         BuildingMeterReading.objects.create(
             meter=self.gas_meter, period=PERIOD, value=Decimal("1300")
         )
+        ServiceCharge.objects.create(
+            service=self.gas, period=PERIOD, amount=Decimal("2550.00")
+        )
         self.client.force_login(self.landlord_user)
         self.client.post(
             reverse("manage:accrual_create"),
             {"contract": self.contract.pk, "period": "2026-11", "mode": "auto"},
         )
         accrual = Accrual.objects.get(contract=self.contract, period=PERIOD)
-        # 100 000 аренды + 200 кВт·ч × 5 + 300 м³ × 8,5 × 10%
+        # 100 000 аренды + 200 кВт·ч × 5 + 10% от 2 550 ₽ по площади
         self.assertEqual(accrual.rent_amount, Decimal("100000.00"))
         self.assertEqual(accrual.utilities_amount, Decimal("1255.00"))
         self.assertEqual(accrual.total_amount, Decimal("101255.00"))
@@ -306,6 +312,7 @@ class ManagePanelUrls:
             reverse("manage:services"),
             reverse("manage:service_create"),
             reverse("manage:service_edit", args=[self.electricity.pk]),
+            reverse("manage:service_tariffs", args=[self.electricity.pk]),
             reverse("manage:meters"),
             reverse("manage:meter_create"),
             reverse("manage:meter_edit", args=[self.meter.pk]),
@@ -418,6 +425,13 @@ class PanelPagesTests(ManagePanelUrls, ManageBase):
             "Индивидуальные счётчики",
         )
 
+    def test_icon_sprite_and_script_are_rendered(self):
+        self.client.force_login(self.landlord_user)
+        response = self.client.get(reverse("manage:dashboard"))
+        self.assertContains(response, 'class="ui-sprite"')
+        self.assertContains(response, 'ui-icon')
+        self.assertContains(response, "js/ui.js")
+
 
 class BuildingPanelTests(ManageBase):
     def setUp(self):
@@ -484,6 +498,8 @@ class BuildingPanelTests(ManageBase):
         )
         self.assertEqual(response.status_code, 302)
         heating = UtilityService.objects.get(building=self.building, name="Отопление")
+        self.assertEqual(heating.tariff, Decimal("0"))
+        self.assertEqual(heating.unit, "Гкал")
 
         response = self.client.post(
             reverse("manage:service_edit", args=[heating.pk]),
@@ -496,6 +512,7 @@ class BuildingPanelTests(ManageBase):
         self.assertEqual(response.status_code, 302)
         heating.refresh_from_db()
         self.assertEqual(heating.name, "Отопление здания")
+        self.assertEqual(heating.tariff, Decimal("0"))
 
         response = self.client.post(
             reverse("manage:meter_create"),
@@ -517,6 +534,47 @@ class BuildingPanelTests(ManageBase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertTrue(BuildingMeter.objects.filter(service=heating).exists())
+
+    def test_service_monthly_tariff_page(self):
+        response = self.client.get(
+            reverse("manage:service_tariffs", args=[self.electricity.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Тарифы по месяцам")
+        response = self.client.post(
+            reverse("manage:service_tariffs", args=[self.electricity.pk]),
+            {"period": "2026-11", "tariff": "6.2500"},
+        )
+        self.assertEqual(response.status_code, 302)
+        tariff = UtilityTariff.objects.get(
+            service=self.electricity, period=PERIOD
+        )
+        self.assertEqual(tariff.tariff, Decimal("6.2500"))
+        # Повторный ввод месяца заменяет тариф, а не плодит дубли.
+        self.client.post(
+            reverse("manage:service_tariffs", args=[self.electricity.pk]),
+            {"period": "2026-11", "tariff": "7.0000"},
+        )
+        self.assertEqual(
+            UtilityTariff.objects.filter(
+                service=self.electricity, period=PERIOD
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            UtilityTariff.objects.get(
+                service=self.electricity, period=PERIOD
+            ).tariff,
+            Decimal("7.0000"),
+        )
+
+    def test_area_share_form_hides_unit_and_tariff_note(self):
+        response = self.client.get(
+            reverse("manage:service_edit", args=[self.gas.pk])
+        )
+        self.assertContains(response, "service-area-note")
+        self.assertContains(response, "площадь сдачи здания")
+        self.assertContains(response, "По площади")
 
     def test_equipment_and_landlord_forms(self):
         response = self.client.post(
@@ -556,6 +614,53 @@ class BuildingPanelTests(ManageBase):
         self.landlord.refresh_from_db()
         self.assertEqual(self.landlord.inn, "7700000001")
         self.assertTrue(self.landlord.is_vat_payer)
+
+    def test_equipment_archive_hides_it_and_keeps_history(self):
+        from equipment.admin import EquipmentAdmin
+
+        self.assertIn("restore_selected", EquipmentAdmin.actions)
+        equipment = Equipment.objects.create(
+            name="Архивный принтер",
+            owner=self.landlord,
+            monthly_rate=Decimal("1000.00"),
+        )
+        response = self.client.post(
+            reverse("manage:equipment_archive", args=[equipment.pk]),
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        equipment.refresh_from_db()
+        self.assertTrue(equipment.is_archived)
+        self.assertIsNotNone(equipment.archived_at)
+        self.assertNotContains(
+            self.client.get(reverse("manage:equipment")), "Архивный принтер"
+        )
+        form = ContractEquipmentForm(owner=self.landlord)
+        self.assertNotIn(equipment, form.fields["equipment"].queryset)
+        equipment.restore()
+        equipment.refresh_from_db()
+        self.assertFalse(equipment.is_archived)
+        self.assertIsNone(equipment.archived_at)
+        self.assertIn(equipment, ContractEquipmentForm(owner=self.landlord).fields["equipment"].queryset)
+
+    def test_equipment_in_active_lease_cannot_be_archived(self):
+        equipment = Equipment.objects.create(
+            name="Арендованный кондиционер",
+            owner=self.landlord,
+            monthly_rate=Decimal("1000.00"),
+        )
+        ContractEquipment.objects.create(
+            contract=self.contract,
+            equipment=equipment,
+            quantity=1,
+            monthly_rate=Decimal("1000.00"),
+            starts_on=date(2026, 1, 1),
+        )
+        self.client.post(
+            reverse("manage:equipment_archive", args=[equipment.pk])
+        )
+        equipment.refresh_from_db()
+        self.assertFalse(equipment.is_archived)
 
     def test_building_charges_saved(self):
         response = self.client.post(

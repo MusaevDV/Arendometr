@@ -7,7 +7,14 @@ from .models import (
     MeterReading,
     ServiceCharge,
     UtilityService,
+    UtilityTariff,
 )
+
+
+class UtilityTariffInline(admin.TabularInline):
+    model = UtilityTariff
+    extra = 0
+    fields = ("period", "tariff")
 
 
 @admin.register(UtilityService)
@@ -19,6 +26,15 @@ class UtilityServiceAdmin(admin.ModelAdmin):
         (None, {"fields": ("building", "kind", "name", "is_active")}),
         ("Расчёт", {"fields": ("allocation", "unit", "tariff")}),
     )
+    inlines = [UtilityTariffInline]
+
+
+@admin.register(UtilityTariff)
+class UtilityTariffAdmin(admin.ModelAdmin):
+    list_display = ("service", "period", "tariff")
+    list_filter = ("service__building", "period")
+    search_fields = ("service__name", "service__building__name")
+    autocomplete_fields = ("service",)
 
 
 class MeterReadingInline(admin.TabularInline):

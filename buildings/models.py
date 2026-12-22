@@ -71,7 +71,10 @@ class Building(models.Model):
         max_length=20,
         choices=ShareBase.choices,
         default=ShareBase.TOTAL_AREA,
-        help_text="От этой площади считается доля арендатора в коммунальных и общих начислениях",
+        help_text=(
+            "От этой площади считается доля арендатора в аренде по доле общей "
+            "выручки; для услуг «По площади» используется площадь сдачи."
+        ),
     )
     fias_id = models.CharField("Идентификатор ФИАС", max_length=64, blank=True)
     cadastral_number = models.CharField(

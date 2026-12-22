@@ -304,6 +304,21 @@ class Contract(models.Model):
         return (self.share_ratio * 100).quantize(Decimal("0.01"))
 
     @property
+    def utility_share_ratio(self) -> Decimal:
+        """Доля для коммунальных услуг «по площади»: от площади сдачи здания."""
+        if not self.premises_id or not self.area:
+            return Decimal("0")
+        building = self.premises.building
+        base_area = building.rentable_area or building.total_area
+        if not base_area:
+            return Decimal("0")
+        return (self.area / base_area).quantize(Decimal("0.00000001"))
+
+    @property
+    def utility_share_percent(self) -> Decimal:
+        return (self.utility_share_ratio * 100).quantize(Decimal("0.01"))
+
+    @property
     def needs_closing_documents(self) -> bool:
         if not self.tenant_id:
             return False

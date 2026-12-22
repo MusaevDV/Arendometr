@@ -2,9 +2,9 @@
 
 Правила:
 * аренда — площадь × ставка ₽/м² либо доля площади × общая аренда здания;
-* услуги с распределением «по счётчику» — расход × тариф;
-* услуги с распределением «по доле площади» — общая стоимость по зданию ×
-  коэффициент занимаемой площади (площадь договора / общая площадь здания).
+* услуги с распределением «по счётчику» — расход × тариф месяца;
+* услуги с распределением «по площади» — ручная общая стоимость по зданию ×
+  доля площади договора в площади, сдаваемой в аренду.
 """
 
 from datetime import date
@@ -103,7 +103,8 @@ def _equipment_lines(accrual: Accrual) -> list[AccrualLine]:
 
 def _utility_lines(accrual: Accrual) -> list[AccrualLine]:
     contract = accrual.contract
-    share = contract.share_ratio
+    area_share = contract.utility_share_ratio
+    area_share_percent = contract.utility_share_percent
     lines: list[AccrualLine] = []
 
     services = UtilityService.objects.filter(
@@ -115,7 +116,8 @@ def _utility_lines(accrual: Accrual) -> list[AccrualLine]:
             quantity, counted = total_consumption(contract.premises, service, accrual.period)
             if not counted:
                 continue
-            amount = (quantity * service.tariff).quantize(MONEY)
+            tariff = service.tariff_for_period(accrual.period)
+            amount = (quantity * tariff).quantize(MONEY)
             if amount == 0:
                 continue
             lines.append(
@@ -126,26 +128,24 @@ def _utility_lines(accrual: Accrual) -> list[AccrualLine]:
                     description=f"{service.name} — по счётчику",
                     quantity=quantity,
                     unit=service.unit,
-                    unit_price=service.tariff,
+                    unit_price=tariff,
                     amount=amount,
                 )
             )
         else:
-            # 1) общедомовой счётчик: расход × тариф = стоимость по зданию;
-            # 2) иначе — ручная общая стоимость (например, счёт теплосети).
+            # Стоимость по зданию вводится в «Начислениях по зданию».
+            # Общедомовой счётчик показываем в описании только для справки.
             consumption = building_consumption(service, accrual.period)
             detail = ""
-            if consumption is not None and service.tariff:
-                total_cost = (consumption * service.tariff).quantize(MONEY)
+            if consumption is not None:
                 detail = f" ({consumption} {service.unit} по общедомовому счётчику)"
-            else:
-                charge = ServiceCharge.objects.filter(
-                    service=service, period=accrual.period
-                ).first()
-                if charge is None or not charge.amount:
-                    continue
-                total_cost = charge.amount
-            amount = (total_cost * share).quantize(MONEY)
+            charge = ServiceCharge.objects.filter(
+                service=service, period=accrual.period
+            ).first()
+            if charge is None or not charge.amount:
+                continue
+            total_cost = charge.amount
+            amount = (total_cost * area_share).quantize(MONEY)
             if amount == 0:
                 continue
             lines.append(
@@ -154,10 +154,10 @@ def _utility_lines(accrual: Accrual) -> list[AccrualLine]:
                     kind=AccrualLine.Kind.UTILITY,
                     service=service,
                     description=(
-                        f"{service.name} — {contract.share_percent}% "
+                        f"{service.name} — {area_share_percent}% "
                         f"от {total_cost} ₽{detail}"
                     ),
-                    quantity=(share * 100).quantize(PERCENT),
+                    quantity=(area_share * 100).quantize(PERCENT),
                     unit="%",
                     unit_price=(total_cost / 100).quantize(Decimal("0.0001")),
                     amount=amount,

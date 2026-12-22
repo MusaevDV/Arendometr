@@ -1,4 +1,4 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 
 from .models import ContractEquipment, Equipment
 
@@ -7,15 +7,45 @@ from .models import ContractEquipment, Equipment
 class EquipmentAdmin(admin.ModelAdmin):
     list_display = (
         "name", "owner", "category", "inventory_number", "serial_number",
-        "monthly_rate", "rented_to",
+        "monthly_rate", "rented_to", "is_archived", "archived_at",
     )
-    list_filter = ("category", "owner")
+    list_filter = ("category", "owner", "is_archived")
     search_fields = ("name", "inventory_number", "serial_number", "owner__name")
+    actions = ("archive_selected", "restore_selected")
     fieldsets = (
         (None, {"fields": ("owner", "name", "category", "inventory_number", "serial_number")}),
         ("Стоимость и аренда", {"fields": ("purchase_price", "monthly_rate")}),
         ("Примечание", {"fields": ("note",)}),
+        ("Архив", {"fields": ("archived_at",)}),
     )
+    readonly_fields = ("archived_at",)
+
+    @admin.action(description="Архивировать выбранное оборудование")
+    def archive_selected(self, request, queryset):
+        archived = 0
+        skipped = 0
+        for item in queryset.filter(is_archived=False):
+            if item.is_rented:
+                skipped += 1
+                continue
+            item.archive()
+            archived += 1
+        message = f"Архивировано: {archived}."
+        if skipped:
+            message += f" Пропущено в действующей аренде: {skipped}."
+        self.message_user(
+            request,
+            message,
+            level=messages.WARNING if skipped else messages.SUCCESS,
+        )
+
+    @admin.action(description="Вернуть выбранное оборудование из архива")
+    def restore_selected(self, request, queryset):
+        restored = 0
+        for item in queryset.filter(is_archived=True):
+            item.restore()
+            restored += 1
+        self.message_user(request, f"Возвращено из архива: {restored}.", level=messages.SUCCESS)
 
     @admin.display(description="Сейчас в аренде")
     def rented_to(self, obj):

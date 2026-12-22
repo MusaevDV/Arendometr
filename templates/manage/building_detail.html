@@ -175,7 +175,10 @@
         <td><strong>{{ service.name }}</strong></td>
         <td>{{ service.get_kind_display }}</td>
         <td>{{ service.get_allocation_display }}</td>
-        <td class="num">{{ service.tariff|floatformat:"-4" }} ₽/{{ service.unit }}</td>
+        <td class="num">
+          {% if service.allocation == 'area_share' %}<span class="muted">по площади</span>
+          {% else %}{{ service.tariff|floatformat:"-4" }} ₽/{{ service.unit }}{% endif %}
+        </td>
         <td>
           {% if service.building_meter %}
             {% if owner_perms.metering %}<a class="link" href="{% url 'manage:building_meter_edit' service.building_meter.pk %}">{{ service.building_meter.serial_number }}</a>{% else %}{{ service.building_meter.serial_number }}{% endif %}
@@ -188,6 +191,7 @@
           {% else %}<span class="badge badge-inactive">неактивна</span>{% endif %}
         </td>
         <td class="actions">
+          {% if owner_perms.metering and service.allocation == 'meter' %}<a class="btn btn-small" href="{% url 'manage:service_tariffs' service.pk %}">Тарифы</a>{% endif %}
           {% if owner_perms.metering %}<a class="btn btn-small" href="{% url 'manage:service_edit' service.pk %}">Изменить</a>{% endif %}
         </td>
       </tr>

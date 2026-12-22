@@ -44,6 +44,12 @@
         </td>
         <td class="actions">
           {% if owner_perms.equipment %}<a class="btn btn-small" href="{% url 'manage:equipment_edit' row.equipment.pk %}">Изменить</a>{% endif %}
+          {% if owner_perms.equipment and not row.lease %}
+          <form method="post" action="{% url 'manage:equipment_archive' row.equipment.pk %}" class="action-form" onsubmit="return confirm('Архивировать оборудование «{{ row.equipment.name|escapejs }}»? Оно скроется из списков, восстановить можно в админке.');">
+            {% csrf_token %}
+            <button class="btn btn-small btn-danger" type="submit">В архив</button>
+          </form>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}

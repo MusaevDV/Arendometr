@@ -21,6 +21,7 @@ from metering.models import (
     MeterReading,
     ServiceCharge,
     UtilityService,
+    UtilityTariff,
 )
 
 from .models import Accrual
@@ -111,6 +112,22 @@ class AccrualCalculationTests(BillingBase):
         self.assertEqual(line.quantity, Decimal("50.000"))
         self.assertEqual(line.amount, Decimal("250.00"))
 
+    def test_monthly_tariff_overrides_base_for_metered_service(self):
+        self.add_readings()
+        UtilityTariff.objects.create(
+            service=self.electricity,
+            period=PERIOD,
+            tariff=Decimal("7.5000"),
+        )
+        accrual = build_accrual(self.contract, PERIOD)
+        line = accrual.lines.get(service=self.electricity)
+        self.assertEqual(line.unit_price, Decimal("7.5000"))
+        self.assertEqual(line.amount, Decimal("1500.00"))
+        self.assertEqual(
+            self.electricity.tariff_for_period(date(2026, 12, 1)),
+            Decimal("5.0000"),
+        )
+
     def test_no_reading_no_utility_line(self):
         accrual = build_accrual(self.contract, PERIOD)
         self.assertFalse(accrual.lines.filter(service=self.electricity).exists())
@@ -193,7 +210,7 @@ class DocumentTests(BillingBase):
 
 
 class BuildingMeterTests(BillingBase):
-    """Газ: один общедомовой счётчик, стоимость делится по доле площади."""
+    """Газ: общедомовой счётчик справочно, сумма по зданию делится по площади."""
 
     def make_gas(self, with_readings=True):
         gas = UtilityService.objects.create(
@@ -212,13 +229,28 @@ class BuildingMeterTests(BillingBase):
             BuildingMeterReading.objects.create(meter=meter, period=PERIOD, value=Decimal("1200"))
         return gas, meter
 
-    def test_gas_cost_from_building_meter_times_share(self):
+    def test_area_share_uses_rentable_area_and_manual_total(self):
+        self.building.rentable_area = Decimal("500.00")
+        self.building.save(update_fields=["rentable_area"])
         gas, _ = self.make_gas()
+        ServiceCharge.objects.create(
+            service=gas, period=PERIOD, amount=Decimal("10000.00")
+        )
         accrual = build_accrual(self.contract, PERIOD)
         line = accrual.lines.get(service=gas)
-        # 200 м³ × 8,5 = 1700 ₽ по зданию; доля 10% = 170 ₽
-        self.assertEqual(line.amount, Decimal("170.00"))
-        self.assertIn("общедомовому счётчику", line.description)
+        # 100 м² / 500 м² площади сдачи = 20%; 10 000 ₽ × 20% = 2 000 ₽
+        self.assertEqual(line.amount, Decimal("2000.00"))
+        self.assertEqual(line.unit, "%")
+        self.assertEqual(line.quantity, Decimal("20.000"))
+        self.assertIn("20.00%", line.description)
+        self.assertIn("200.000 м³ по общедомовому счётчику", line.description)
+        self.assertEqual(accrual.area_share, Decimal("0.10000000"))
+
+    def test_building_meter_alone_does_not_create_area_share_charge(self):
+        gas, _ = self.make_gas()
+        self.assertEqual(gas.tariff, Decimal("0"))
+        accrual = build_accrual(self.contract, PERIOD)
+        self.assertFalse(accrual.lines.filter(service=gas).exists())
 
     def test_gas_falls_back_to_manual_charge(self):
         gas, _ = self.make_gas(with_readings=False)

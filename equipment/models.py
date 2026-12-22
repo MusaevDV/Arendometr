@@ -36,6 +36,8 @@ class Equipment(models.Model):
         help_text="Ставка по умолчанию для новых договоров",
     )
     note = models.TextField("Примечание", blank=True)
+    is_archived = models.BooleanField("В архиве", default=False, db_index=True)
+    archived_at = models.DateTimeField("Архивировано", null=True, blank=True)
     created_at = models.DateTimeField("Создано", auto_now_add=True)
     updated_at = models.DateTimeField("Изменено", auto_now=True)
 
@@ -61,6 +63,16 @@ class Equipment(models.Model):
     @property
     def is_rented(self) -> bool:
         return self.active_lease is not None
+
+    def archive(self):
+        self.is_archived = True
+        self.archived_at = timezone.now()
+        self.save(update_fields=["is_archived", "archived_at", "updated_at"])
+
+    def restore(self):
+        self.is_archived = False
+        self.archived_at = None
+        self.save(update_fields=["is_archived", "archived_at", "updated_at"])
 
 
 class ContractEquipment(models.Model):

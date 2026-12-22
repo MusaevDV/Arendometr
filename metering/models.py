@@ -10,8 +10,8 @@ class UtilityService(models.Model):
 
     Способ распределения:
     * METER — по показаниям счётчиков в помещениях (электричество, газ, вода);
-    * AREA_SHARE — общая стоимость по зданию × коэффициент занимаемой площади
-      (отопление, если счётчиков нет).
+    * AREA_SHARE — общая стоимость по зданию × доля площади договора в площади,
+      сдаваемой в аренду (отопление, если счётчиков нет).
     """
 
     class Kind(models.TextChoices):
@@ -23,7 +23,15 @@ class UtilityService(models.Model):
 
     class Allocation(models.TextChoices):
         METER = "meter", "По счётчику"
-        AREA_SHARE = "area_share", "По доле площади"
+        AREA_SHARE = "area_share", "По площади"
+
+    KIND_UNITS = {
+        Kind.ELECTRICITY: "кВт·ч",
+        Kind.GAS: "м³",
+        Kind.HEATING: "Гкал",
+        Kind.WATER: "м³",
+        Kind.OTHER: "ед.",
+    }
 
     building = models.ForeignKey(
         "buildings.Building", verbose_name="Здание", on_delete=models.CASCADE, related_name="services"
@@ -54,6 +62,65 @@ class UtilityService(models.Model):
     @property
     def is_metered(self) -> bool:
         return self.allocation == self.Allocation.METER
+
+    @property
+    def kind_unit(self) -> str:
+        """Единица для счётчика; для площади в форме не показывается."""
+        return self.KIND_UNITS.get(self.kind, "ед.")
+
+    def tariff_for_period(self, period):
+        """Тариф за месяц; если месяц не задан — базовый тариф услуги."""
+        month = period.replace(day=1)
+        monthly = self.tariffs.filter(period=month).first()
+        return monthly.tariff if monthly is not None else self.tariff
+
+    def save(self, *args, **kwargs):
+        if self.allocation == self.Allocation.AREA_SHARE:
+            # Способ «по площади» не использует ни единицу, ни тариф:
+            # распределяется введённая сумма по зданию пропорционально площади.
+            self.tariff = Decimal("0")
+            self.unit = self.kind_unit
+        super().save(*args, **kwargs)
+
+
+class UtilityTariff(models.Model):
+    """Тариф услуги на конкретный месяц (для услуг «по счётчику»)."""
+
+    service = models.ForeignKey(
+        UtilityService,
+        verbose_name="Услуга",
+        on_delete=models.CASCADE,
+        related_name="tariffs",
+    )
+    period = models.DateField("Месяц", help_text="Первое число месяца")
+    tariff = models.DecimalField(
+        "Тариф, ₽ за единицу",
+        max_digits=12,
+        decimal_places=4,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+
+    class Meta:
+        verbose_name = "Месячный тариф"
+        verbose_name_plural = "Месячные тарифы"
+        ordering = ("-period",)
+        constraints = [
+            models.UniqueConstraint(fields=["service", "period"], name="uniq_service_tariff_period"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.service.name}: {self.tariff} ₽ за {self.period:%m.%Y}"
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if self.period and self.period.day != 1:
+            raise ValidationError({"period": "Месяц указывается первым числом."})
+
+    def save(self, *args, **kwargs):
+        if self.period:
+            self.period = self.period.replace(day=1)
+        super().save(*args, **kwargs)
 
 
 class Meter(models.Model):
@@ -161,7 +228,7 @@ class MeterReading(models.Model):
 
 
 class ServiceCharge(models.Model):
-    """Общая стоимость услуги по зданию за месяц (для распределения по доле площади)."""
+    """Общая стоимость услуги по зданию за месяц (для распределения по площади)."""
 
     service = models.ForeignKey(
         UtilityService, verbose_name="Услуга", on_delete=models.CASCADE, related_name="charges"
@@ -188,9 +255,9 @@ class ServiceCharge(models.Model):
 class BuildingMeter(models.Model):
     """Общедомовой счётчик: один на здание и услугу (газ, вода, тепло).
 
-    Используется для услуг с распределением «по доле площади»: расход по
-    общедомовому счётчику × тариф = стоимость по зданию, затем она делится
-    между арендаторами пропорционально занимаемой площади.
+    Для услуг с распределением «По площади» показывает справочный расход;
+    общая сумма за месяц вводится в «Начислениях по зданию» и делится
+    пропорционально доле площади сдачи.
     """
 
     service = models.OneToOneField(
