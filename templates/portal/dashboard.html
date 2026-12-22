@@ -44,42 +44,30 @@
 {% endif %}
 
 {% if not contracts %}
-  <div class="card empty">У вас пока нет договоров. Обратитесь к арендодателю.</div>
+  <div class="card empty">{% if archived_contracts %}Действующих договоров нет. Расторгнутые договоры — в архиве.{% else %}У вас пока нет договоров. Обратитесь к арендодателю.{% endif %}</div>
 {% endif %}
 
+{% if contracts %}
 <div class="grid">
   {% for contract in contracts %}
-    <article class="card contract-card">
-      <div class="contract-head">
-        <div>
-          <span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span>
-          <h2>Договор № {{ contract.number }}</h2>
-        </div>
-        <span class="muted">{{ contract.starts_on|date:"d.m.Y" }}{% if contract.ends_on %} — {{ contract.ends_on|date:"d.m.Y" }}{% endif %}</span>
-      </div>
-      <p class="contract-object">{{ contract.premises.building.name }}, помещение {{ contract.premises.number }}</p>
-      <dl class="facts">
-        <div><dt>Площадь</dt><dd>{{ contract.area|floatformat:2 }} м²</dd></div>
-        <div><dt>Доля в здании</dt><dd>{{ contract.share_percent }}%</dd></div>
-        <div><dt>Аренда в месяц</dt><dd>{{ contract.monthly_rent|money }} ₽</dd></div>
-        {% with equipment_total=contract.equipment_monthly_total %}
-          {% if equipment_total %}<div><dt>Оборудование</dt><dd>{{ equipment_total|money }} ₽/мес</dd></div>{% endif %}
-        {% endwith %}
-        <div><dt>Начисление аренды</dt><dd>{{ contract.accrual_schedule }}</dd></div>
-        <div><dt>Следующее начисление</dt><dd>{% if contract.next_accrual_date %}{{ contract.next_accrual_date|date:"d.m.Y" }}{% else %}—{% endif %}</dd></div>
-        <div><dt>Срок оплаты</dt><dd>до {{ contract.payment_day }} числа</dd></div>
-      </dl>
-      <a class="link" href="{% url 'portal:contract_detail' contract.pk %}">Открыть договор →</a>
-    </article>
+    {% include "portal/_contract_card.html" %}
   {% endfor %}
 </div>
+{% endif %}
+
+{% if archived_contracts %}
+<p class="archive-link">
+  <a class="link" href="{% url 'portal:contracts' %}#archive">Архив договоров ({{ archived_contracts|length }})</a>
+  · <a class="link" href="{% url 'portal:accruals' %}#archive">Архив начислений</a>
+</p>
+{% endif %}
 
 <h2 class="section-title">Последние начисления</h2>
 {% if accruals %}
 <div class="card table-card">
   <table class="table">
     <thead>
-      <tr><th>Период</th><th>Договор</th><th>Создано</th><th class="num">Аренда</th><th class="num">Оборудование</th><th class="num">Коммунальные</th><th class="num">Итого</th><th class="num">Долг</th><th></th></tr>
+      <tr><th>Период</th><th>Договор</th><th>Создано</th><th class="num">Аренда</th><th class="num">Оборудование</th><th class="num">Коммунальные</th><th class="num">Итого</th><th></th></tr>
     </thead>
     <tbody>
       {% for accrual in accruals %}
@@ -91,7 +79,6 @@
         <td class="num">{{ accrual.equipment_amount|money }} ₽</td>
         <td class="num">{{ accrual.utilities_amount|money }} ₽</td>
         <td class="num"><strong>{{ accrual.total_amount|money }} ₽</strong></td>
-        <td class="num {% if accrual.debt > 0 %}text-danger{% endif %}">{{ accrual.debt|money }} ₽</td>
         <td><a class="link" href="{% url 'portal:accrual_detail' accrual.pk %}">Детали</a></td>
       </tr>
       {% endfor %}
@@ -99,6 +86,6 @@
   </table>
 </div>
 {% else %}
-  <div class="card empty">Начислений пока нет.</div>
+  <div class="card empty">{% if archived_contracts %}Активных начислений нет — они в архиве.{% else %}Начислений пока нет.{% endif %}</div>
 {% endif %}
 {% endblock %}

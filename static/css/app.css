@@ -106,6 +106,26 @@ h2 { font-size: 19px; }
 .facts dt { color: var(--muted); font-size: 13px; }
 .facts dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 
+/* Карточка договора в кабинете: одна колонка, чтобы подписи и суммы не наезжали */
+.contract-card { display: flex; flex-direction: column; min-width: 0; }
+.contract-card .contract-head { flex-direction: column; align-items: flex-start; gap: 4px; }
+.contract-card .contract-head h2 { font-size: 17px; overflow-wrap: anywhere; }
+.contract-card .contract-period { font-size: 12px; }
+.contract-card .contract-object { overflow-wrap: anywhere; }
+.contract-card .contract-facts { grid-template-columns: 1fr; gap: 7px; }
+.contract-card .contract-facts div { align-items: baseline; gap: 12px; }
+.contract-card .contract-facts dd { max-width: 62%; overflow-wrap: anywhere; }
+.contract-card > .link { margin-top: auto; }
+.contract-archive-note { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: #fdf7e8; }
+.archive-link { margin: 14px 0 0; }
+.archive-section { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 16px; }
+.archive-section > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-size: 18px; font-weight: 650; }
+.archive-section > summary::-webkit-details-marker { display: none; }
+.archive-section > summary::before { content: "▸"; color: var(--muted); font-size: 16px; }
+.archive-section[open] > summary::before { content: "▾"; }
+.archive-section[open] > summary { margin-bottom: 10px; }
+.archive-count { font-size: 12px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+
 /* Бейджи */
 .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: #eef2f6; color: #4a5a6a; text-transform: uppercase; letter-spacing: .04em; }
 .badge-active, .badge-issued { background: #e7f3ec; color: var(--ok); }

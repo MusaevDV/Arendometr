@@ -16,7 +16,6 @@
   <div class="stat"><span class="stat-label">Оборудование</span><span class="stat-value">{{ accrual.equipment_amount|money }} ₽</span></div>
   <div class="stat"><span class="stat-label">Коммунальные</span><span class="stat-value">{{ accrual.utilities_amount|money }} ₽</span></div>
   <div class="stat"><span class="stat-label">Итого</span><span class="stat-value">{{ accrual.total_amount|money }} ₽</span></div>
-  <div class="stat {% if accrual.debt > 0 %}stat-warn{% endif %}"><span class="stat-label">К оплате</span><span class="stat-value">{{ accrual.debt|money }} ₽</span></div>
 </div>
 
 <section class="card table-card">
@@ -38,7 +37,6 @@
     <tfoot>
       <tr><td colspan="4" class="num"><strong>Итого</strong></td><td class="num"><strong>{{ accrual.total_amount|money }} ₽</strong></td></tr>
       <tr><td colspan="4" class="num">Оплачено</td><td class="num">{{ accrual.paid_amount|money }} ₽</td></tr>
-      <tr><td colspan="4" class="num"><strong>К оплате</strong></td><td class="num"><strong>{{ accrual.debt|money }} ₽</strong></td></tr>
     </tfoot>
   </table>
 </section>
@@ -82,7 +80,7 @@
       <input type="hidden" name="accrual" value="{{ accrual.pk }}">
       <label class="field">
         <span>Сумма, ₽</span>
-        <input type="number" name="amount" step="0.01" min="0.01" value="{{ accrual.debt }}" required>
+        <input type="number" name="amount" step="0.01" min="0.01" placeholder="Сумма из счёта" required>
       </label>
       <button class="btn btn-primary" type="submit">Сообщить об оплате</button>
     </form>

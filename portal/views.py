@@ -17,6 +17,7 @@ from accounts.access import (
     tenant_for_user,
 )
 from billing.models import Accrual, Payment
+from billing.receivables import contract_receivables
 from contracts.models import Contract, TenantMembership
 from documents.models import ClosingDocument
 from metering.models import Meter
@@ -98,6 +99,27 @@ def _contracts_for(request):
     )
 
 
+def _tenant_contracts_with_state(request):
+    """Разделить договоры на актуальные и архивные.
+
+    Расторгнутый договор уходит в архив, только если по нему нет
+    задолженности. Долг считается с учётом платежей без привязки к
+    начислению, поэтому архив включается автоматически после оплаты.
+    """
+    contracts = list(
+        _contracts_for(request).prefetch_related("accruals", "payments")
+    )
+    for row in contract_receivables(contracts):
+        contract = row.contract
+        contract.tenant_has_debt = row.debt > 0
+        contract.tenant_archived = (
+            contract.status == Contract.Status.TERMINATED and not contract.tenant_has_debt
+        )
+    active = [contract for contract in contracts if not contract.tenant_archived]
+    archived = [contract for contract in contracts if contract.tenant_archived]
+    return active, archived
+
+
 def _meters_for(request):
     return (
         Meter.objects.filter(premises__contracts__tenant=_tenant(request), is_active=True)
@@ -112,9 +134,11 @@ def dashboard(request):
     if tenant is None:
         return redirect("manage:dashboard")
 
-    contracts = _contracts_for(request)
+    contracts, archived_contracts = _tenant_contracts_with_state(request)
+    archived_contract_ids = [contract.pk for contract in archived_contracts]
     accruals = (
         Accrual.objects.filter(contract__tenant=tenant)
+        .exclude(contract_id__in=archived_contract_ids)
         .select_related("contract", "contract__premises")
         .order_by("-period")[:6]
     )
@@ -130,6 +154,7 @@ def dashboard(request):
     context = {
         "tenant": tenant,
         "contracts": contracts,
+        "archived_contracts": archived_contracts,
         "accruals": accruals,
         "accrued": accrued,
         "paid": paid,
@@ -141,12 +166,24 @@ def dashboard(request):
 
 @tenant_required
 def contract_list(request):
-    return render(request, "portal/contracts.html", {"contracts": _contracts_for(request)})
+    contracts, archived_contracts = _tenant_contracts_with_state(request)
+    return render(
+        request,
+        "portal/contracts.html",
+        {"contracts": contracts, "archived_contracts": archived_contracts},
+    )
 
 
 @tenant_required
 def contract_detail(request, pk):
-    contract = get_object_or_404(_contracts_for(request), pk=pk)
+    contract = get_object_or_404(
+        _contracts_for(request).prefetch_related("accruals", "payments"), pk=pk
+    )
+    for row in contract_receivables([contract]):
+        contract.tenant_has_debt = row.debt > 0
+        contract.tenant_archived = (
+            contract.status == Contract.Status.TERMINATED and not contract.tenant_has_debt
+        )
     accruals = contract.accruals.prefetch_related("lines").order_by("-period")
     equipment_items = contract.equipment_items.filter(is_active=True).select_related("equipment")
     return render(
@@ -162,13 +199,23 @@ def contract_detail(request, pk):
 
 @tenant_required
 def accrual_list(request):
-    accruals = (
+    _, archived_contracts = _tenant_contracts_with_state(request)
+    archived_contract_ids = [contract.pk for contract in archived_contracts]
+    base = (
         Accrual.objects.filter(contract__tenant=_tenant(request))
         .select_related("contract", "contract__premises")
         .prefetch_related("lines")
         .order_by("-period")
     )
-    return render(request, "portal/accruals.html", {"accruals": accruals})
+    return render(
+        request,
+        "portal/accruals.html",
+        {
+            "accruals": list(base.exclude(contract_id__in=archived_contract_ids)),
+            "archived_accruals": list(base.filter(contract_id__in=archived_contract_ids)),
+            "archived_contract_ids": archived_contract_ids,
+        },
+    )
 
 
 @tenant_required

@@ -11,6 +11,12 @@
   <span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span>
 </div>
 
+{% if contract.tenant_archived %}
+<div class="alert alert-info">Договор расторгнут и перенесён в архив.</div>
+{% elif contract.status == "terminated" %}
+<div class="alert alert-warning">Договор расторгнут. Он и начисления по нему перейдут в архив после погашения задолженности.</div>
+{% endif %}
+
 <div class="grid grid-2">
   <section class="card">
     <h2 class="card-title">Условия</h2>
@@ -79,7 +85,7 @@
 <div class="card table-card">
   <table class="table">
     <thead>
-      <tr><th>Период</th><th class="num">Аренда</th><th class="num">Оборудование</th><th class="num">Коммунальные</th><th class="num">Итого</th><th class="num">Оплачено</th><th class="num">Долг</th><th>Статус</th><th></th></tr>
+      <tr><th>Период</th><th class="num">Аренда</th><th class="num">Оборудование</th><th class="num">Коммунальные</th><th class="num">Итого</th><th class="num">Оплачено</th><th>Статус</th><th></th></tr>
     </thead>
     <tbody>
       {% for accrual in accruals %}
@@ -90,7 +96,6 @@
         <td class="num">{{ accrual.utilities_amount|money }} ₽</td>
         <td class="num"><strong>{{ accrual.total_amount|money }} ₽</strong></td>
         <td class="num">{{ accrual.paid_amount|money }} ₽</td>
-        <td class="num {% if accrual.debt > 0 %}text-danger{% endif %}">{{ accrual.debt|money }} ₽</td>
         <td><span class="badge badge-{{ accrual.status }}">{{ accrual.get_status_display }}</span></td>
         <td><a class="link" href="{% url 'portal:accrual_detail' accrual.pk %}">Детали</a></td>
       </tr>

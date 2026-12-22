@@ -1,0 +1,27 @@
+{% load money %}
+<article class="card contract-card">
+  <div class="contract-head">
+    <div>
+      <span class="badge badge-{{ contract.status }}">{{ contract.get_status_display }}</span>
+      {% if contract.tenant_archived %}<span class="badge">В архиве</span>{% endif %}
+      <h2>Договор № {{ contract.number }}</h2>
+    </div>
+    <span class="muted contract-period">{{ contract.starts_on|date:"d.m.Y" }}{% if contract.ends_on %} — {{ contract.ends_on|date:"d.m.Y" }}{% endif %}</span>
+  </div>
+  <p class="contract-object">{{ contract.premises.building.name }}, помещение {{ contract.premises.number }}</p>
+  {% if contract.status == "terminated" and not contract.tenant_archived %}
+    <p class="contract-archive-note muted small">Договор расторгнут. Он и начисления по нему перейдут в архив после погашения задолженности.</p>
+  {% endif %}
+  <dl class="facts contract-facts">
+    <div><dt>Площадь</dt><dd>{{ contract.area|floatformat:2 }} м²</dd></div>
+    <div><dt>Доля в здании</dt><dd>{{ contract.share_percent }}%</dd></div>
+    <div><dt>Аренда в месяц</dt><dd>{{ contract.monthly_rent|money }} ₽</dd></div>
+    {% with equipment_total=contract.equipment_monthly_total %}
+      {% if equipment_total %}<div><dt>Оборудование</dt><dd>{{ equipment_total|money }} ₽/мес</dd></div>{% endif %}
+    {% endwith %}
+    <div><dt>Начисление аренды</dt><dd>{{ contract.accrual_schedule }}</dd></div>
+    <div><dt>Следующее начисление</dt><dd>{% if contract.next_accrual_date %}{{ contract.next_accrual_date|date:"d.m.Y" }}{% else %}—{% endif %}</dd></div>
+    <div><dt>Срок оплаты</dt><dd>до {{ contract.payment_day }} числа</dd></div>
+  </dl>
+  <a class="link" href="{% url 'portal:contract_detail' contract.pk %}">Открыть договор →</a>
+</article>

@@ -7,9 +7,10 @@ import tempfile
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import OwnerMembership
-from billing.models import Accrual
+from billing.models import Accrual, Payment
 from billing.services import build_accrual, month_start
 from buildings.models import Building, Landlord, Premises
 from contracts.models import Contract, Tenant, TenantMembership
@@ -101,6 +102,51 @@ class PortalTests(TestCase):
         self.assertEqual(response.context["debt"], Decimal("100000.00"))
         self.assertContains(response, "Задолженность")
         self.assertContains(response, "1 числа каждого месяца")
+
+    def test_contract_card_uses_vertical_facts(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("portal:dashboard"))
+        self.assertContains(response, 'class="facts contract-facts"')
+        self.assertContains(response, "contract-period")
+
+    def test_accrual_tables_do_not_show_per_accrual_debt(self):
+        self.client.force_login(self.user)
+        for view_name in ("dashboard", "accruals"):
+            response = self.client.get(reverse(f"portal:{view_name}"))
+            self.assertNotContains(response, "Долг</th>")
+        response = self.client.get(
+            reverse("portal:accrual_detail", args=[self.accrual.pk])
+        )
+        self.assertNotContains(response, "К оплате")
+
+    def test_terminated_contract_archived_only_without_debt(self):
+        self.contract.status = Contract.Status.TERMINATED
+        self.contract.save(update_fields=["status"])
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("portal:dashboard"))
+        self.assertIn(self.contract, list(response.context["contracts"]))
+        self.assertNotIn(self.contract, list(response.context["archived_contracts"]))
+        self.assertContains(response, "перейдут в архив после погашения")
+        response = self.client.get(reverse("portal:accruals"))
+        self.assertIn(self.accrual, list(response.context["accruals"]))
+        self.assertNotIn(self.accrual, list(response.context["archived_accruals"]))
+
+        Payment.objects.create(
+            contract=self.contract,
+            paid_on=timezone.localdate(),
+            amount=self.accrual.total_amount,
+        )
+        response = self.client.get(reverse("portal:dashboard"))
+        self.assertNotIn(self.contract, list(response.context["contracts"]))
+        self.assertIn(self.contract, list(response.context["archived_contracts"]))
+        self.assertContains(response, "Архив договоров")
+        response = self.client.get(reverse("portal:accruals"))
+        self.assertNotIn(self.accrual, list(response.context["accruals"]))
+        self.assertIn(self.accrual, list(response.context["archived_accruals"]))
+        self.assertContains(response, "Архив начислений")
+        response = self.client.get(reverse("portal:contracts"))
+        self.assertNotIn(self.contract, list(response.context["contracts"]))
+        self.assertIn(self.contract, list(response.context["archived_contracts"]))
 
     def test_tenant_sees_equipment_in_contract_and_accrual(self):
         coffee = Equipment.objects.create(

@@ -1,40 +1,20 @@
 {% extends "base.html" %}
-{% load money %}
 {% block title %}Начисления — Арендометр{% endblock %}
 {% block content %}
 <div class="page-head">
   <h1>Начисления</h1>
 </div>
 {% if accruals %}
-<div class="card table-card">
-  <table class="table">
-    <thead>
-      <tr>
-        <th>Период</th><th>Договор</th><th>Помещение</th><th>Создано</th>
-        <th class="num">Аренда</th><th class="num">Оборудование</th><th class="num">Коммунальные</th><th class="num">Итого</th>
-        <th class="num">Долг</th><th>Статус</th><th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for accrual in accruals %}
-      <tr>
-        <td>{{ accrual.period|date:"F Y" }}</td>
-        <td>№ {{ accrual.contract.number }}</td>
-        <td>{{ accrual.contract.premises.number }}</td>
-        <td>{{ accrual.created_at|date:"d.m.Y" }}</td>
-        <td class="num">{{ accrual.rent_amount|money }} ₽</td>
-        <td class="num">{{ accrual.equipment_amount|money }} ₽</td>
-        <td class="num">{{ accrual.utilities_amount|money }} ₽</td>
-        <td class="num"><strong>{{ accrual.total_amount|money }} ₽</strong></td>
-        <td class="num {% if accrual.debt > 0 %}text-danger{% endif %}">{{ accrual.debt|money }} ₽</td>
-        <td><span class="badge badge-{{ accrual.status }}">{{ accrual.get_status_display }}</span></td>
-        <td><a class="link" href="{% url 'portal:accrual_detail' accrual.pk %}">Детали</a></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+  {% include "portal/_accruals_table.html" with accruals=accruals %}
 {% else %}
-<div class="card empty">Начислений пока нет.</div>
+<div class="card empty">{% if archived_accruals %}Активных начислений нет — они в архиве.{% else %}Начислений пока нет.{% endif %}</div>
+{% endif %}
+
+{% if archived_accruals %}
+<details class="archive-section" id="archive">
+  <summary>Архив начислений <span class="archive-count">{{ archived_accruals|length }}</span></summary>
+  <p class="muted small">Начисления по расторгнутым договорам без задолженности.</p>
+  {% include "portal/_accruals_table.html" with accruals=archived_accruals %}
+</details>
 {% endif %}
 {% endblock %}
