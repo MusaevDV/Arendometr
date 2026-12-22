@@ -139,9 +139,10 @@ def create_user_link(user, *, kind=MaxLinkToken.Kind.LANDLORD, created_by=None) 
 
 @transaction.atomic
 def consume_link(token: str, max_user_id: int) -> MaxAccount:
+    # Не делаем select_related здесь: PostgreSQL не разрешает FOR UPDATE по
+    # nullable-сторонам outer join (tenant/user у ссылки необязательны).
     link = (
         MaxLinkToken.objects.select_for_update()
-        .select_related("tenant__user", "user")
         .filter(token=token)
         .first()
     )
