@@ -33,13 +33,21 @@ from billing.models import (
     Accrual,
     AccrualLine,
     Payment,
+    PaymentRequest,
     Supplier,
     SupplierInvoice,
     SupplierPayment,
     TaxCharge,
 )
 from billing.receivables import BUCKETS, contract_receivables, receivables_summary
-from billing.services import build_accrual, build_month, month_start
+from billing.services import (
+    PaymentRequestError,
+    build_accrual,
+    build_month,
+    confirm_payment_request,
+    month_start,
+    reject_payment_request,
+)
 from buildings.models import Building, BuildingDocument, Landlord, LandPlot, Premises
 from contracts.models import Contract, Tenant, TenantMembership
 from contracts.dadata import (
@@ -68,6 +76,8 @@ from metering.services import building_consumption
 from notifications.services import (
     absolute_url,
     notify_accrual_issued,
+    notify_payment_confirmed,
+    notify_payment_rejected,
     send_invitation_email,
 )
 
@@ -2457,6 +2467,14 @@ def payments(request):
         ).aggregate(total=Sum("total_amount"))["total"]
         or ZERO
     )
+    pending_payment_requests = list(
+        PaymentRequest.objects.filter(
+            status=PaymentRequest.Status.PENDING,
+            contract__premises__building_id__in=request.building_ids,
+        )
+        .select_related("tenant", "contract", "accrual", "created_by")
+        .order_by("reported_on", "pk")
+    )
     return render(
         request,
         "manage/payments.html",
@@ -2466,8 +2484,41 @@ def payments(request):
             "paid_total": paid_total,
             "accrued_total": accrued_total,
             "debt": accrued_total - paid_total,
+            "pending_payment_requests": pending_payment_requests,
         },
     )
+
+
+@landlord_required
+@owner_permission_required("finance")
+@require_POST
+def payment_request_confirm(request, pk):
+    try:
+        payment_request = confirm_payment_request(pk, request.user)
+    except PaymentRequestError as exc:
+        messages.error(request, str(exc))
+    else:
+        notify_payment_confirmed(payment_request)
+        messages.success(
+            request,
+            f"Оплата {payment_request.amount} ₽ подтверждена. "
+            f"Дата внесения: {payment_request.reported_on:%d.%m.%Y}.",
+        )
+    return redirect(_safe_next(request, reverse("manage:payments")))
+
+
+@landlord_required
+@owner_permission_required("finance")
+@require_POST
+def payment_request_reject(request, pk):
+    try:
+        payment_request = reject_payment_request(pk, request.user)
+    except PaymentRequestError as exc:
+        messages.error(request, str(exc))
+    else:
+        notify_payment_rejected(payment_request)
+        messages.success(request, "Заявка на оплату отклонена.")
+    return redirect(_safe_next(request, reverse("manage:payments")))
 
 
 @landlord_required

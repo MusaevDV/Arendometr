@@ -1,3 +1,5 @@
+from calendar import monthrange
+from datetime import date
 from decimal import Decimal
 
 from maxo.utils.builders import KeyboardBuilder
@@ -40,13 +42,16 @@ def main_menu(role: str):
         kb.add_callback(text="Начисления", payload="tenant:accruals")
         kb.add_callback(text="Показания", payload="tenant:readings")
         kb.add_callback(text="Документы", payload="tenant:documents")
+        kb.add_callback(text="Акт сверки", payload="tenant:reconciliation")
+        kb.add_callback(text="Начисления 12 мес", payload="tenant:accruals12")
+        kb.add_callback(text="Оплаты 12 мес", payload="tenant:payments12")
         kb.add_callback(text="Оплата", payload="tenant:payment")
-        kb.adjust(2, 2, 1)
+        kb.adjust(2, 2, 2, 2)
     elif role == ROLE_LANDLORD:
         kb.add_callback(text="Сводка", payload="landlord:summary")
         kb.add_callback(text="Показания", payload="landlord:readings")
         kb.add_callback(text="Начисления", payload="landlord:accruals")
-        kb.add_callback(text="Платежи", payload="landlord:payments")
+        kb.add_callback(text="Заявки на оплату", payload="landlord:payments")
         kb.add_callback(text="Вопросы", payload="landlord:tickets")
         kb.adjust(2, 2, 1)
     else:
@@ -184,6 +189,205 @@ def documents_menu(documents):
         )
     kb.add_callback(text="← В меню", payload="menu:main")
     kb.adjust(1)
+    return kb.build()
+
+
+def _month_end(month: date) -> date:
+    return month.replace(day=monthrange(month.year, month.month)[1])
+
+
+def _period_label(start: date, end: date) -> str:
+    return f"{start:%d.%m.%Y} — {_month_end(end):%d.%m.%Y}"
+
+
+def accruals_table_12(accruals, start: date, end: date) -> str:
+    lines = ["Начисления за 12 месяцев", _period_label(start, end), ""]
+    if not accruals:
+        lines.append("Начислений нет.")
+        return "\n".join(lines)
+    total = Decimal("0.00")
+    for accrual in accruals:
+        total += accrual.total_amount
+        lines.append(
+            f"{accrual.period:%m.%Y} · № {accrual.contract.number} · "
+            f"{money(accrual.total_amount)}"
+        )
+        lines.append(
+            "   аренда "
+            f"{money(accrual.rent_amount)} · оборудование "
+            f"{money(accrual.equipment_amount)} · коммунальные "
+            f"{money(accrual.utilities_amount)}"
+        )
+    lines += ["", f"Итого начислено: {money(total)}"]
+    return "\n".join(lines)
+
+
+def payments_table_12(payments, start: date, end: date, pending=()) -> str:
+    lines = ["Оплаты за 12 месяцев", _period_label(start, end), ""]
+    if not payments:
+        lines.append("Оплат нет.")
+    total = Decimal("0.00")
+    for payment in payments:
+        total += payment.amount
+        accrual_text = (
+            f"за {payment.accrual.period:%m.%Y}"
+            if payment.accrual_id
+            else "без привязки к начислению"
+        )
+        lines.append(
+            f"{payment.paid_on:%d.%m.%Y} · {money(payment.amount)} · "
+            f"№ {payment.contract.number} · {accrual_text}"
+        )
+    lines += ["", f"Итого оплачено: {money(total)}"]
+    if pending:
+        lines += ["", "На проверке у собственника (в итог не входят):"]
+        for payment_request in pending:
+            accrual_text = (
+                f" · за {payment_request.accrual.period:%m.%Y}"
+                if payment_request.accrual_id
+                else ""
+            )
+            lines.append(
+                f"  {payment_request.reported_on:%d.%m.%Y} · "
+                f"{money(payment_request.amount)} · № {payment_request.contract.number}"
+                f"{accrual_text}"
+            )
+    return "\n".join(lines)
+
+
+def reconciliation_contracts_menu(contracts):
+    kb = KeyboardBuilder()
+    for contract in contracts:
+        kb.add_callback(
+            text=f"№ {contract.number}",
+            payload=f"tenant:reconciliation:{contract.pk}",
+        )
+    kb.add_callback(text="← В меню", payload="menu:main")
+    kb.adjust(1)
+    return kb.build()
+
+
+def reconciliation_text(reconciliation) -> str:
+    contract = reconciliation.contract
+    lines = [
+        "Акт сверки взаиморасчётов",
+        f"Договор № {contract.number} от {contract.signed_on:%d.%m.%Y}",
+        f"Арендодатель: {contract.premises.building.landlord.name}",
+        f"Арендатор: {contract.tenant.display_name}",
+        f"Период: {_period_label(reconciliation.start, reconciliation.end)}",
+        "",
+        f"Сальдо на начало: {money(reconciliation.opening_balance)}",
+        "",
+    ]
+    for row in reconciliation.rows:
+        lines.append(
+            f"{row.month:%m.%Y}: начислено {money(row.accrued)} · "
+            f"оплачено {money(row.paid)} · сальдо {money(row.balance)}"
+        )
+    lines += [
+        "",
+        f"Начислено за период: {money(reconciliation.accrued)}",
+        f"Оплачено за период: {money(reconciliation.paid)}",
+        f"Сальдо на {_month_end(reconciliation.end):%d.%m.%Y}: "
+        f"{money(reconciliation.closing_balance)}",
+        "",
+        "Неподтверждённые заявки на оплату в акт не включены.",
+    ]
+    return "\n".join(lines)
+
+
+def payment_accruals_menu(accruals):
+    kb = KeyboardBuilder()
+    for accrual in accruals:
+        kb.add_callback(
+            text=f"{accrual.period:%m.%Y} · {money_short(accrual.total_amount)}",
+            payload=f"tenant:pay:{accrual.pk}",
+        )
+    kb.add_callback(text="← В меню", payload="menu:main")
+    kb.adjust(1)
+    return kb.build()
+
+
+def payment_prompt(accrual, reported_on: date) -> str:
+    return (
+        f"Оплата по начислению за {accrual.period:%m.%Y}\n"
+        f"Договор № {accrual.contract.number}\n"
+        f"Итого начислено: {money(accrual.total_amount)}\n\n"
+        f"Введите сумму, которую вы внесли. Дата внесения — {reported_on:%d.%m.%Y}.\n"
+        "Например: 50000 или 50000,50\n\n"
+        "После ввода заявка уйдёт собственнику на подтверждение."
+    )
+
+
+def payment_confirm(accrual, amount, reported_on: date) -> str:
+    return (
+        "Проверьте заявку на оплату:\n\n"
+        f"Договор № {accrual.contract.number}\n"
+        f"Начисление за {accrual.period:%m.%Y}\n"
+        f"Сумма: {money(amount)}\n"
+        f"Дата внесения: {reported_on:%d.%m.%Y}\n\n"
+        "Отправить заявку собственнику?"
+    )
+
+
+def payment_confirm_menu():
+    kb = KeyboardBuilder()
+    kb.add_callback(text="Отправить заявку", payload="payment:submit")
+    kb.add_callback(text="Отмена", payload="payment:cancel")
+    kb.adjust(2)
+    return kb.build()
+
+
+def payment_request_sent(payment_request) -> str:
+    accrual_text = (
+        f"Начисление за {payment_request.accrual.period:%m.%Y}"
+        if payment_request.accrual_id
+        else "Без привязки к начислению"
+    )
+    return (
+        "Заявка на оплату отправлена собственнику.\n\n"
+        f"{money(payment_request.amount)}\n"
+        f"Договор № {payment_request.contract.number}\n"
+        f"{accrual_text}\n"
+        f"Дата внесения: {payment_request.reported_on:%d.%m.%Y}\n\n"
+        "После подтверждения оплата появится в начислениях."
+    )
+
+
+def owner_payment_requests_text(requests, headline: str = "") -> str:
+    if not requests:
+        return (headline + "\n\n" if headline else "") + "Заявок на оплату на подтверждении нет."
+    lines = [headline, ""] if headline else []
+    lines += ["Заявки на оплату на подтверждении:", ""]
+    for number, payment_request in enumerate(requests, start=1):
+        accrual_text = (
+            f"начисление {payment_request.accrual.period:%m.%Y}"
+            if payment_request.accrual_id
+            else "без привязки к начислению"
+        )
+        lines += [
+            f"{number}. {payment_request.tenant.display_name} — "
+            f"{money(payment_request.amount)}",
+            f"   Договор № {payment_request.contract.number} · {accrual_text}",
+            f"   Дата внесения: {payment_request.reported_on:%d.%m.%Y}",
+        ]
+    return "\n".join(lines)
+
+
+def owner_payment_requests_menu(requests):
+    kb = KeyboardBuilder()
+    for payment_request in requests:
+        kb.add_callback(
+            text=f"✅ {money_short(payment_request.amount)} · "
+            f"{payment_request.tenant.display_name[:16]}",
+            payload=f"landlord:pay:confirm:{payment_request.pk}",
+        )
+        kb.add_callback(
+            text="Отклонить",
+            payload=f"landlord:pay:reject:{payment_request.pk}",
+        )
+    kb.add_callback(text="← В меню", payload="menu:main")
+    kb.adjust(2)
     return kb.build()
 
 

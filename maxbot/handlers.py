@@ -1,10 +1,18 @@
 import logging
+from datetime import date
 
 from asgiref.sync import sync_to_async
+from django.utils import timezone
 from maxo import Router
 from maxo.routing.filters import CommandStart
 from maxo.types import BotStarted, MessageCallback, MessageCreated
 from maxo.utils.upload_media import FSInputFile
+
+from notifications.services import (
+    notify_payment_confirmed,
+    notify_payment_rejected,
+    notify_payment_request_created,
+)
 
 from . import services, ui
 
@@ -93,7 +101,7 @@ async def on_button(callback: MessageCallback) -> None:
 
     await callback.callback_answer()
 
-    if not payload.startswith("reading:"):
+    if not payload.startswith(("reading:", "payment:")):
         await sync_to_async(services.clear_state)(actor.account.max_user_id)
 
     try:
@@ -111,6 +119,28 @@ async def on_button(callback: MessageCallback) -> None:
             await _tenant_document(callback, actor, payload)
         elif payload == "tenant:readings":
             await _tenant_readings(callback, actor)
+        elif payload == "tenant:reconciliation":
+            await _tenant_reconciliation(callback, actor)
+        elif payload.startswith("tenant:reconciliation:"):
+            await _tenant_reconciliation_contract(callback, actor, payload)
+        elif payload == "tenant:accruals12":
+            await _tenant_accruals_12(callback, actor)
+        elif payload == "tenant:payments12":
+            await _tenant_payments_12(callback, actor)
+        elif payload == "tenant:payment":
+            await _tenant_payment_start(callback, actor)
+        elif payload.startswith("tenant:pay:"):
+            await _tenant_payment_accrual(callback, actor, payload)
+        elif payload == "payment:submit":
+            await _payment_submit(callback, actor)
+        elif payload == "payment:cancel":
+            await _payment_cancel(callback, actor)
+        elif payload == "landlord:payments":
+            await _owner_payment_requests(callback, actor)
+        elif payload.startswith("landlord:pay:confirm:"):
+            await _owner_payment_confirm(callback, actor, payload)
+        elif payload.startswith("landlord:pay:reject:"):
+            await _owner_payment_reject(callback, actor, payload)
         elif payload.startswith("reading:pick:"):
             await _reading_pick(callback, actor, payload)
         elif payload == "reading:save":
@@ -258,6 +288,15 @@ async def on_text(message: MessageCreated) -> None:
         return
 
     state = await sync_to_async(services.get_state)(message.user_id)
+    if state is not None and state.state == services.STATE_PAYMENT_AMOUNT:
+        await _payment_amount(message, state, text)
+        return
+    if state is not None and state.state == services.STATE_PAYMENT_CONFIRM:
+        await message.answer(
+            "Нажмите «Отправить заявку» или «Отмена».",
+            keyboard=ui.payment_confirm_menu(),
+        )
+        return
     if state is not None and state.state == services.STATE_READING_VALUE:
         await _reading_value(message, state, text)
         return
@@ -275,7 +314,7 @@ async def on_text(message: MessageCreated) -> None:
 def _allowed(role: str, payload: str) -> bool:
     if payload.startswith("tenant:"):
         return role == services.ROLE_TENANT
-    if payload.startswith("reading:"):
+    if payload.startswith(("reading:", "payment:")):
         return role == services.ROLE_TENANT
     if payload.startswith("landlord:"):
         return role == services.ROLE_LANDLORD
@@ -387,3 +426,216 @@ async def _reading_cancel(callback: MessageCallback, actor) -> None:
         "Отменено.\n\n" + ui.greeting(actor.role, actor.display_name),
         ui.main_menu(actor.role),
     )
+
+
+async def _tenant_accruals_12(callback: MessageCallback, actor) -> None:
+    start, end = services.statement_window()
+    accruals = await services.tenant_accruals_12(actor.user)
+    await _show(callback, ui.accruals_table_12(accruals, start, end), ui.back_menu())
+
+
+async def _tenant_payments_12(callback: MessageCallback, actor) -> None:
+    start, end = services.statement_window()
+    payments = await services.tenant_payments_12(actor.user)
+    pending = await services.tenant_pending_payment_requests(actor.user)
+    await _show(
+        callback,
+        ui.payments_table_12(payments, start, end, pending),
+        ui.back_menu(),
+    )
+
+
+async def _tenant_reconciliation(callback: MessageCallback, actor) -> None:
+    contracts = await services.tenant_contracts(actor.user)
+    if not contracts:
+        await _show(callback, "У вас пока нет договоров.", ui.back_menu())
+        return
+    if len(contracts) == 1:
+        await _show_tenant_reconciliation(callback, actor, contracts[0].pk)
+        return
+    await _show(
+        callback,
+        "Выберите договор для акта сверки:",
+        ui.reconciliation_contracts_menu(contracts),
+    )
+
+
+async def _tenant_reconciliation_contract(
+    callback: MessageCallback, actor, payload: str
+) -> None:
+    try:
+        contract_id = int(payload.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        contract_id = 0
+    await _show_tenant_reconciliation(callback, actor, contract_id)
+
+
+async def _show_tenant_reconciliation(
+    callback: MessageCallback, actor, contract_id: int
+) -> None:
+    reconciliation = await services.tenant_reconciliation(actor.user, contract_id)
+    if reconciliation is None:
+        await _show(callback, "Договор не найден.", ui.back_menu())
+        return
+    await _show(callback, ui.reconciliation_text(reconciliation), ui.back_menu())
+
+
+async def _tenant_payment_start(callback: MessageCallback, actor) -> None:
+    accruals = await services.tenant_accruals_12(actor.user)
+    if not accruals:
+        await _show(callback, "Начислений для оплаты нет.", ui.back_menu())
+        return
+    await _show(
+        callback,
+        "Выберите начисление, по которому вносите оплату:",
+        ui.payment_accruals_menu(accruals),
+    )
+
+
+async def _tenant_payment_accrual(callback: MessageCallback, actor, payload: str) -> None:
+    try:
+        accrual_id = int(payload.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        accrual_id = 0
+    accruals = await services.tenant_accruals_12(actor.user)
+    accrual = next((item for item in accruals if item.pk == accrual_id), None)
+    if accrual is None:
+        await _show(callback, "Начисление не найдено.", ui.back_menu())
+        return
+    await sync_to_async(services.set_state)(
+        actor.account.max_user_id,
+        services.STATE_PAYMENT_AMOUNT,
+        accrual_id=accrual.pk,
+    )
+    await _show(
+        callback,
+        ui.payment_prompt(accrual, timezone.localdate()),
+        ui.cancel_menu(),
+    )
+
+
+async def _payment_amount(message: MessageCreated, state, text: str) -> None:
+    actor = await _actor(message.user_id)
+    if actor.role != services.ROLE_TENANT:
+        await sync_to_async(services.clear_state)(message.user_id)
+        await message.answer("Сообщать об оплате может только арендатор.")
+        return
+    if text.lower() in ("отмена", "cancel"):
+        await sync_to_async(services.clear_state)(message.user_id)
+        await message.answer(
+            "Отменено.\n\n" + ui.greeting(actor.role, actor.display_name),
+            keyboard=ui.main_menu(actor.role),
+        )
+        return
+    try:
+        amount = services.parse_payment_amount(text)
+    except services.PaymentRequestError as exc:
+        await message.answer(str(exc), keyboard=ui.cancel_menu())
+        return
+    accrual_id = int((state.data or {}).get("accrual_id", 0))
+    accruals = await services.tenant_accruals_12(actor.user)
+    accrual = next((item for item in accruals if item.pk == accrual_id), None)
+    if accrual is None:
+        await sync_to_async(services.clear_state)(message.user_id)
+        await message.answer("Начисление не найдено. Начните заново.", keyboard=ui.back_menu())
+        return
+    reported_on = timezone.localdate()
+    await sync_to_async(services.set_state)(
+        message.user_id,
+        services.STATE_PAYMENT_CONFIRM,
+        accrual_id=accrual.pk,
+        amount=str(amount),
+        reported_on=reported_on.isoformat(),
+    )
+    await message.answer(
+        ui.payment_confirm(accrual, amount, reported_on),
+        keyboard=ui.payment_confirm_menu(),
+    )
+
+
+async def _payment_submit(callback: MessageCallback, actor) -> None:
+    state = await sync_to_async(services.get_state)(actor.account.max_user_id)
+    if state is None or state.state != services.STATE_PAYMENT_CONFIRM:
+        await _show(callback, "Сессия истекла. Начните заново.", ui.back_menu())
+        return
+    data = state.data or {}
+    try:
+        amount = services.parse_payment_amount(str(data.get("amount", "")))
+        reported_on = date.fromisoformat(str(data.get("reported_on", "")))
+        payment_request = await services.tenant_create_payment_request(
+            actor.user,
+            int(data.get("accrual_id") or 0),
+            amount,
+            reported_on=reported_on,
+        )
+    except (services.PaymentRequestError, ValueError) as exc:
+        await sync_to_async(services.clear_state)(actor.account.max_user_id)
+        await _show(callback, str(exc), ui.back_menu())
+        return
+    await sync_to_async(services.clear_state)(actor.account.max_user_id)
+    await sync_to_async(notify_payment_request_created)(payment_request)
+    await _show(callback, ui.payment_request_sent(payment_request), ui.back_menu())
+
+
+async def _payment_cancel(callback: MessageCallback, actor) -> None:
+    await sync_to_async(services.clear_state)(actor.account.max_user_id)
+    await _show(
+        callback,
+        "Отменено.\n\n" + ui.greeting(actor.role, actor.display_name),
+        ui.main_menu(actor.role),
+    )
+
+
+async def _owner_payment_requests(
+    callback: MessageCallback, actor, headline: str = ""
+) -> None:
+    try:
+        requests = await services.owner_pending_payment_requests(actor.user)
+    except services.PaymentRequestError as exc:
+        await _show(callback, str(exc), ui.back_menu())
+        return
+    await _show(
+        callback,
+        ui.owner_payment_requests_text(requests, headline),
+        ui.owner_payment_requests_menu(requests),
+    )
+
+
+async def _owner_payment_confirm(
+    callback: MessageCallback, actor, payload: str
+) -> None:
+    try:
+        request_id = int(payload.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        request_id = 0
+    try:
+        payment_request = await services.owner_confirm_payment_request(
+            actor.user, request_id
+        )
+    except services.PaymentRequestError as exc:
+        await _owner_payment_requests(callback, actor, f"Не удалось подтвердить: {exc}")
+        return
+    await sync_to_async(notify_payment_confirmed)(payment_request)
+    headline = (
+        f"Оплата {ui.money(payment_request.amount)} подтверждена. "
+        f"Дата внесения: {payment_request.reported_on:%d.%m.%Y}."
+    )
+    await _owner_payment_requests(callback, actor, headline)
+
+
+async def _owner_payment_reject(
+    callback: MessageCallback, actor, payload: str
+) -> None:
+    try:
+        request_id = int(payload.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        request_id = 0
+    try:
+        payment_request = await services.owner_reject_payment_request(
+            actor.user, request_id
+        )
+    except services.PaymentRequestError as exc:
+        await _owner_payment_requests(callback, actor, f"Не удалось отклонить: {exc}")
+        return
+    await sync_to_async(notify_payment_rejected)(payment_request)
+    await _owner_payment_requests(callback, actor, "Заявка отклонена.")

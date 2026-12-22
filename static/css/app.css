@@ -131,6 +131,9 @@ h2 { font-size: 19px; }
 .badge-active, .badge-issued { background: #e7f3ec; color: var(--ok); }
 .badge-draft { background: #f5f0e2; color: #8a6a1f; }
 .badge-terminated { background: #f7e9e9; color: var(--danger); }
+.badge-pending { background: #f5f0e2; color: #8a6a1f; }
+.badge-confirmed { background: #e7f3ec; color: var(--ok); }
+.badge-rejected { background: #f7e9e9; color: var(--danger); }
 
 /* Кнопки */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid transparent; border-radius: 9px; padding: 9px 16px; font-size: 14px; font-weight: 600; cursor: pointer; background: #eef2f6; color: var(--ink); transition: background .15s ease; }

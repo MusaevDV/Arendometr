@@ -297,6 +297,8 @@ Django-админка остаётся расширенным справочни
 | 84 | Банк по БИК | `/manage/dadata/bank/?bik=…` | `manage:bank_lookup` | GET JSON: банк, корр. счёт, статус |
 | 85 | Отправить счёт на email | `/manage/documents/<id>/send-email/` | `manage:document_send_email` | POST: повторная отправка счёта; статус в `emailed_at` |
 | 86 | Отправить счёт в MAX | `/manage/documents/<id>/send-max/` | `manage:document_send_max` | POST: отправка счёта пользователям с привязанным MAX; статус в `max_sent_at` |
+| 87 | Подтвердить заявку на оплату | `/manage/payment-requests/<id>/confirm/` | `manage:payment_request_confirm` | POST: создать оплату датой внесения |
+| 88 | Отклонить заявку на оплату | `/manage/payment-requests/<id>/reject/` | `manage:payment_request_reject` | POST: отклонить заявку без оплаты |
 
 ## Права доступа
 

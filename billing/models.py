@@ -176,6 +176,81 @@ class Payment(models.Model):
         return f"{self.amount} ₽ от {self.paid_on:%d.%m.%Y}"
 
 
+class PaymentRequest(models.Model):
+    """Заявка арендатора на оплату, которую подтверждает собственник."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "На подтверждении"
+        CONFIRMED = "confirmed", "Подтверждена"
+        REJECTED = "rejected", "Отклонена"
+
+    tenant = models.ForeignKey(
+        "contracts.Tenant",
+        verbose_name="Арендатор",
+        on_delete=models.CASCADE,
+        related_name="payment_requests",
+    )
+    contract = models.ForeignKey(
+        "contracts.Contract",
+        verbose_name="Договор",
+        on_delete=models.CASCADE,
+        related_name="payment_requests",
+    )
+    accrual = models.ForeignKey(
+        Accrual,
+        verbose_name="Начисление",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_requests",
+    )
+    amount = models.DecimalField(
+        "Сумма, ₽",
+        max_digits=14,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    reported_on = models.DateField("Дата внесения", default=timezone.localdate)
+    comment = models.CharField("Комментарий", max_length=255, blank=True)
+    status = models.CharField(
+        "Статус", max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="Кто сообщил",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_requests",
+    )
+    created_at = models.DateTimeField("Создана", auto_now_add=True)
+    reviewed_at = models.DateTimeField("Рассмотрена", null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="Кто подтвердил",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_payment_requests",
+    )
+    payment = models.OneToOneField(
+        Payment,
+        verbose_name="Оплата",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_request",
+    )
+
+    class Meta:
+        verbose_name = "Заявка на оплату"
+        verbose_name_plural = "Заявки на оплату"
+        ordering = ("-created_at", "-pk")
+
+    def __str__(self) -> str:
+        return f"{self.tenant} — {self.amount} ₽ ({self.get_status_display()})"
+
+
 class Supplier(models.Model):
     """Поставщик ресурсов или услуг собственника (кредиторка)."""
 

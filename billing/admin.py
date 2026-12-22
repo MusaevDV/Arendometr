@@ -9,6 +9,7 @@ from .models import (
     Accrual,
     AccrualLine,
     Payment,
+    PaymentRequest,
     Supplier,
     SupplierInvoice,
     SupplierPayment,
@@ -149,6 +150,16 @@ class PaymentAdmin(admin.ModelAdmin):
     search_fields = ("contract__number", "contract__tenant__name", "purpose")
     autocomplete_fields = ("contract", "accrual")
     date_hierarchy = "paid_on"
+
+
+@admin.register(PaymentRequest)
+class PaymentRequestAdmin(admin.ModelAdmin):
+    list_display = (
+        "contract", "tenant", "amount", "reported_on", "status", "created_by", "payment",
+    )
+    list_filter = ("status", "reported_on")
+    search_fields = ("contract__number", "tenant__name", "comment")
+    date_hierarchy = "reported_on"
 
 
 class SupplierPaymentInline(admin.TabularInline):

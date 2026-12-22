@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import OwnerMembership
-from billing.models import Accrual, Payment
+from billing.models import Accrual, Payment, PaymentRequest
 from billing.services import build_accrual, month_start
 from buildings.models import Building, Landlord, Premises
 from contracts.models import Contract, Tenant, TenantMembership
@@ -228,14 +228,26 @@ class PortalTests(TestCase):
         self.assertContains(response, "не могут быть меньше")
         self.assertFalse(MeterReading.objects.filter(period=current_period).exists())
 
-    def test_payment_report_creates_payment(self):
+    def test_payment_report_creates_pending_request(self):
+        from billing.services import confirm_payment_request
+
         self.client.force_login(self.user)
         response = self.client.post(
             reverse("portal:payment_create"),
             {"accrual": self.accrual.pk, "amount": "5000.00"},
         )
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(self.accrual.payments.filter(amount=Decimal("5000.00")).exists())
+        payment_request = PaymentRequest.objects.get(accrual=self.accrual)
+        self.assertEqual(payment_request.amount, Decimal("5000.00"))
+        self.assertEqual(payment_request.status, PaymentRequest.Status.PENDING)
+        self.assertEqual(payment_request.reported_on, timezone.localdate())
+        self.assertFalse(self.accrual.payments.exists())
+        self.assertEqual(self.accrual.debt, self.accrual.total_amount)
+
+        confirmed = confirm_payment_request(payment_request.pk, self.landlord_user)
+        self.assertEqual(confirmed.status, PaymentRequest.Status.CONFIRMED)
+        self.assertIsNotNone(confirmed.payment)
+        self.assertEqual(confirmed.payment.paid_on, timezone.localdate())
         self.assertEqual(self.accrual.debt, self.accrual.total_amount - Decimal("5000.00"))
 
     def test_tenant_team_page_creates_member_with_login(self):
@@ -304,7 +316,12 @@ class PortalTests(TestCase):
             {"accrual": self.accrual.pk, "amount": "100.00"},
         )
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(self.accrual.payments.filter(amount=Decimal("100.00")).exists())
+        self.assertTrue(
+            PaymentRequest.objects.filter(
+                accrual=self.accrual, amount=Decimal("100.00"),
+                status=PaymentRequest.Status.PENDING,
+            ).exists()
+        )
         self.assertEqual(self.client.get(reverse("portal:team")).status_code, 403)
 
         self.client.force_login(employee)

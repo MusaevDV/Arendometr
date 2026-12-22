@@ -28,6 +28,52 @@
   </div>
 </div>
 
+{% if pending_payment_requests %}
+<section class="card table-card" style="margin-bottom:16px">
+  <div class="card-head-inline">
+    <h2 class="card-title">Заявки на оплату — ждут подтверждения</h2>
+  </div>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Дата внесения</th><th>Арендатор</th><th>Договор</th><th>Начисление</th>
+        <th class="num">Сумма</th><th>Сообщил</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for payment_request in pending_payment_requests %}
+      <tr>
+        <td>{{ payment_request.reported_on|date:"d.m.Y" }}</td>
+        <td>{{ payment_request.tenant.display_name }}</td>
+        <td><a class="link" href="{% url 'manage:contract_detail' payment_request.contract.pk %}">№ {{ payment_request.contract.number }}</a></td>
+        <td>
+          {% if payment_request.accrual %}
+            <a class="link" href="{% url 'manage:accrual_detail' payment_request.accrual.pk %}">{{ payment_request.accrual.period|date:"m.Y" }}</a>
+          {% else %}—{% endif %}
+        </td>
+        <td class="num"><strong>{{ payment_request.amount|money }} ₽</strong></td>
+        <td>{{ payment_request.created_by|default:"—" }}</td>
+        <td class="actions">
+          {% if owner_perms.finance %}
+          <form method="post" action="{% url 'manage:payment_request_confirm' payment_request.pk %}" class="action-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-small btn-primary" type="submit">Подтвердить</button>
+          </form>
+          <form method="post" action="{% url 'manage:payment_request_reject' payment_request.pk %}" class="action-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-small" type="submit">Отклонить</button>
+          </form>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 {% if payments %}
 <section class="card table-card">
   <table class="table">

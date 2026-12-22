@@ -16,6 +16,7 @@ from billing.models import (
     Accrual,
     AccrualLine,
     Payment,
+    PaymentRequest,
     Supplier,
     SupplierInvoice,
     SupplierPayment,
@@ -1406,6 +1407,28 @@ class FinancePanelTests(ManageBase):
             self.client.post(reverse("manage:accrual_issue", args=[accrual.pk]))
         invoice = accrual.documents.get(kind=ClosingDocument.Kind.INVOICE)
         send.assert_called_once_with(invoice)
+
+    def test_payment_request_confirmed_by_owner_uses_reported_date(self):
+        accrual = build_accrual(self.contract, PERIOD)
+        payment_request = PaymentRequest.objects.create(
+            tenant=self.tenant,
+            contract=self.contract,
+            accrual=accrual,
+            amount=Decimal("5000.00"),
+            reported_on=date(2026, 11, 15),
+            created_by=self.tenant_user,
+        )
+        self.client.force_login(self.landlord_user)
+        page = self.client.get(reverse("manage:payments"))
+        self.assertContains(page, "Заявки на оплату — ждут подтверждения")
+        response = self.client.post(
+            reverse("manage:payment_request_confirm", args=[payment_request.pk])
+        )
+        self.assertRedirects(response, reverse("manage:payments"))
+        payment_request.refresh_from_db()
+        self.assertEqual(payment_request.status, PaymentRequest.Status.CONFIRMED)
+        self.assertEqual(payment_request.payment.paid_on, date(2026, 11, 15))
+        self.assertEqual(payment_request.payment.amount, Decimal("5000.00"))
 
 
 class NotificationReminderTests(ManageBase):

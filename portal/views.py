@@ -16,7 +16,7 @@ from accounts.access import (
     get_tenant_membership,
     tenant_for_user,
 )
-from billing.models import Accrual, Payment
+from billing.models import Accrual, Payment, PaymentRequest
 from billing.receivables import contract_receivables
 from contracts.models import Contract, TenantMembership
 from documents.models import ClosingDocument
@@ -25,6 +25,7 @@ from maxbot.models import MaxLinkToken
 from notifications.models import Notification
 from notifications.services import (
     absolute_url,
+    notify_payment_request_created,
     send_invitation_email,
 )
 
@@ -223,7 +224,7 @@ def accrual_detail(request, pk):
     accrual = get_object_or_404(
         Accrual.objects.filter(contract__tenant=_tenant(request))
         .select_related("contract", "contract__premises", "contract__premises__building")
-        .prefetch_related("lines", "payments"),
+        .prefetch_related("lines", "payments", "payment_requests"),
         pk=pk,
     )
     return render(
@@ -322,15 +323,20 @@ def payment_create(request):
         messages.error(request, "Сумма должна быть больше нуля.")
         return redirect("portal:accrual_detail", pk=accrual.pk)
 
-    Payment.objects.create(
+    payment_request = PaymentRequest.objects.create(
+        tenant=accrual.contract.tenant,
         contract=accrual.contract,
         accrual=accrual,
-        paid_on=timezone.localdate(),
         amount=amount,
-        purpose="Оплата по договору (сообщено арендатором)",
+        reported_on=timezone.localdate(),
         created_by=request.user,
     )
-    messages.success(request, "Информация об оплате передана арендодателю.")
+    notify_payment_request_created(payment_request)
+    messages.success(
+        request,
+        "Заявка на оплату передана собственнику. "
+        "После подтверждения оплата появится в начислениях.",
+    )
     return redirect("portal:accrual_detail", pk=accrual.pk)
 
 @tenant_required

@@ -149,6 +149,82 @@ def notify_accrual_issued(accrual, documents=None):
     )
 
 
+def notify_payment_request_created(payment_request) -> int:
+    """Сообщить собственникам с правом финансов, что пришла заявка на оплату."""
+    from accounts.models import OwnerMembership
+    from maxbot.delivery import send_text_to_user
+
+    contract = payment_request.contract
+    landlord = contract.premises.building.landlord
+    accrual_text = (
+        f"начисление {payment_request.accrual.period:%m.%Y}"
+        if payment_request.accrual_id
+        else "без привязки к начислению"
+    )
+    text = "\n".join(
+        [
+            "Новая заявка на оплату",
+            "",
+            f"{payment_request.tenant.display_name}: {_money(payment_request.amount)} ₽",
+            f"Договор № {contract.number}, {accrual_text}.",
+            f"Дата внесения: {payment_request.reported_on:%d.%m.%Y}.",
+            "",
+            "Откройте «Платежи» в боте, чтобы подтвердить получение.",
+        ]
+    )
+    sent = 0
+    for membership in OwnerMembership.objects.filter(owner=landlord).select_related("user"):
+        if not membership.user.is_active or not membership.has_permission("finance"):
+            continue
+        if send_text_to_user(membership.user, text):
+            sent += 1
+    return sent
+
+
+def notify_payment_confirmed(payment_request):
+    """Сообщить арендатору, что собственник подтвердил оплату."""
+    payment = payment_request.payment
+    if payment is None:
+        return []
+    message = (
+        f"Оплата {_money(payment.amount)} ₽ подтверждена. "
+        f"Дата внесения: {payment_request.reported_on:%d.%m.%Y}."
+    )
+    url = (
+        reverse("portal:accrual_detail", args=[payment_request.accrual_id])
+        if payment_request.accrual_id
+        else reverse("portal:accruals")
+    )
+    return notify_tenant(
+        payment_request.tenant,
+        kind=Notification.Kind.PAYMENT,
+        title="Оплата подтверждена",
+        message=message,
+        url=url,
+        key=f"payment-confirmed:{payment_request.pk}",
+    )
+
+
+def notify_payment_rejected(payment_request):
+    """Сообщить арендатору, что собственник отклонил заявку на оплату."""
+    url = (
+        reverse("portal:accrual_detail", args=[payment_request.accrual_id])
+        if payment_request.accrual_id
+        else reverse("portal:accruals")
+    )
+    return notify_tenant(
+        payment_request.tenant,
+        kind=Notification.Kind.PAYMENT,
+        title="Оплата не подтверждена",
+        message=(
+            f"Собственник отклонил заявку на оплату {_money(payment_request.amount)} ₽ "
+            f"от {payment_request.reported_on:%d.%m.%Y}."
+        ),
+        url=url,
+        key=f"payment-rejected:{payment_request.pk}",
+    )
+
+
 def send_invitation_email(user, password: str, *, context_label: str, login_url: str) -> bool:
     """Письмо с логином и одноразовым паролем для нового сотрудника."""
     name = user.get_full_name() or user.username

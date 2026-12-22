@@ -25,13 +25,17 @@ from metering.models import (
     UtilityTariff,
 )
 
-from .models import Accrual
+from .models import Accrual, Payment, PaymentRequest
 from .services import (
+    PaymentRequestError,
     accrue_due,
     build_accrual,
     build_month,
     build_rent_accrual,
+    confirm_payment_request,
+    create_payment_request,
     month_start,
+    reject_payment_request,
 )
 
 PERIOD = date(2026, 11, 1)
@@ -279,6 +283,52 @@ class DocumentTests(BillingBase):
         document = build_documents(accrual)[0]
         # 20/120 от 120 000
         self.assertEqual(document.vat_amount, Decimal("20000.00"))
+
+
+class PaymentRequestTests(BillingBase):
+    def setUp(self):
+        from accounts.models import OwnerMembership, User
+
+        super().setUp()
+        self.owner_user = User.objects.create_user(
+            username="payment_owner", password="x", role=User.Role.LANDLORD
+        )
+        OwnerMembership.objects.create(
+            user=self.owner_user,
+            owner=self.landlord,
+            role=OwnerMembership.Role.OWNER,
+        )
+        self.accrual = build_accrual(self.contract, PERIOD)
+
+    def test_request_waits_for_owner_and_payment_uses_report_date(self):
+        payment_request = create_payment_request(
+            self.accrual,
+            Decimal("5000.00"),
+            user=self.tenant.user,
+            reported_on=date(2026, 11, 15),
+        )
+        self.assertEqual(payment_request.status, PaymentRequest.Status.PENDING)
+        self.assertFalse(Payment.objects.filter(contract=self.contract).exists())
+        self.assertEqual(self.accrual.debt, self.accrual.total_amount)
+
+        confirmed = confirm_payment_request(payment_request.pk, self.owner_user)
+        self.assertEqual(confirmed.status, PaymentRequest.Status.CONFIRMED)
+        self.assertEqual(confirmed.payment.paid_on, date(2026, 11, 15))
+        self.assertEqual(confirmed.payment.amount, Decimal("5000.00"))
+        self.assertEqual(confirmed.reviewed_by, self.owner_user)
+        self.assertEqual(self.accrual.debt, self.accrual.total_amount - Decimal("5000.00"))
+
+        with self.assertRaises(PaymentRequestError):
+            confirm_payment_request(payment_request.pk, self.owner_user)
+
+    def test_rejected_request_does_not_create_payment(self):
+        payment_request = create_payment_request(
+            self.accrual, Decimal("5000.00"), user=self.tenant.user
+        )
+        rejected = reject_payment_request(payment_request.pk, self.owner_user)
+        self.assertEqual(rejected.status, PaymentRequest.Status.REJECTED)
+        self.assertIsNone(rejected.payment)
+        self.assertFalse(Payment.objects.filter(contract=self.contract).exists())
 
 
 class BuildingMeterTests(BillingBase):

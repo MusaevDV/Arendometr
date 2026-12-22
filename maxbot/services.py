@@ -1,9 +1,10 @@
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from asgiref.sync import sync_to_async
+from accounts.access import accessible_buildings
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError, transaction
@@ -12,7 +13,13 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts.models import User
-from billing.models import Accrual
+from billing.models import Accrual, Payment, PaymentRequest
+from billing.services import (
+    PaymentRequestError,
+    confirm_payment_request as confirm_payment_request_core,
+    create_payment_request as create_payment_request_core,
+    reject_payment_request as reject_payment_request_core,
+)
 from contracts.models import Contract, Tenant, TenantMembership
 from documents.models import ClosingDocument
 from equipment.models import ContractEquipment
@@ -260,8 +267,195 @@ def tenant_documents(user: User, limit: int = 20) -> list[ClosingDocument]:
     )
 
 
+def _month_shift(month: date, delta: int) -> date:
+    index = month.year * 12 + month.month - 1 + delta
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def statement_window(today: date | None = None, months: int = 12) -> tuple[date, date]:
+    """Начало и начало последнего месяца окна (включительно)."""
+    current = (today or timezone.localdate()).replace(day=1)
+    return _month_shift(current, -(months - 1)), current
+
+
+@dataclass(frozen=True)
+class ReconciliationRow:
+    month: date
+    accrued: Decimal
+    paid: Decimal
+    balance: Decimal
+
+
+@dataclass(frozen=True)
+class Reconciliation:
+    contract: Contract
+    start: date
+    end: date
+    opening_balance: Decimal
+    rows: tuple[ReconciliationRow, ...]
+    accrued: Decimal
+    paid: Decimal
+    closing_balance: Decimal
+
+
+@sync_to_async
+def tenant_accruals_12(user: User) -> list[Accrual]:
+    start, end = statement_window()
+    return list(
+        Accrual.objects.filter(
+            contract__tenant_id__in=_tenant_ids_for_user(user),
+            period__gte=start,
+            period__lte=end,
+        )
+        .select_related("contract")
+        .order_by("-period", "-id")
+    )
+
+
+@sync_to_async
+def tenant_payments_12(user: User) -> list[Payment]:
+    start, end = statement_window()
+    return list(
+        Payment.objects.filter(
+            contract__tenant_id__in=_tenant_ids_for_user(user),
+            paid_on__gte=start,
+            paid_on__lt=_month_shift(end, 1),
+        )
+        .select_related("contract", "accrual")
+        .order_by("-paid_on", "-id")
+    )
+
+
+@sync_to_async
+def tenant_reconciliation(user: User, contract_id: int) -> Reconciliation | None:
+    contract = (
+        Contract.objects.filter(
+            pk=contract_id, tenant_id__in=_tenant_ids_for_user(user)
+        )
+        .select_related("tenant", "premises__building__landlord")
+        .first()
+    )
+    if contract is None:
+        return None
+    start, end = statement_window()
+    accrued_by_month: dict[date, Decimal] = {}
+    paid_by_month: dict[date, Decimal] = {}
+    for period, total in contract.accruals.values_list("period", "total_amount"):
+        month = period.replace(day=1)
+        accrued_by_month[month] = accrued_by_month.get(month, Decimal("0.00")) + total
+    for paid_on, amount in contract.payments.values_list("paid_on", "amount"):
+        month = paid_on.replace(day=1)
+        paid_by_month[month] = paid_by_month.get(month, Decimal("0.00")) + amount
+    opening = sum(
+        (amount for month, amount in accrued_by_month.items() if month < start),
+        Decimal("0.00"),
+    ) - sum(
+        (amount for month, amount in paid_by_month.items() if month < start),
+        Decimal("0.00"),
+    )
+    rows: list[ReconciliationRow] = []
+    balance = opening
+    accrued_total = Decimal("0.00")
+    paid_total = Decimal("0.00")
+    month = start
+    while month <= end:
+        accrued = accrued_by_month.get(month, Decimal("0.00"))
+        paid = paid_by_month.get(month, Decimal("0.00"))
+        balance += accrued - paid
+        accrued_total += accrued
+        paid_total += paid
+        rows.append(ReconciliationRow(month, accrued, paid, balance))
+        month = _month_shift(month, 1)
+    return Reconciliation(
+        contract=contract,
+        start=start,
+        end=end,
+        opening_balance=opening,
+        rows=tuple(rows),
+        accrued=accrued_total,
+        paid=paid_total,
+        closing_balance=balance,
+    )
+
+
+def _tenant_can_pay(user: User) -> bool:
+    membership = getattr(user, "tenant_membership", None)
+    if membership is not None:
+        return membership.has_permission("payments")
+    return getattr(user, "tenant", None) is not None
+
+
+@sync_to_async
+def tenant_create_payment_request(
+    user: User, accrual_id: int, amount: Decimal, *, reported_on: date | None = None
+) -> PaymentRequest:
+    if not _tenant_can_pay(user):
+        raise PaymentRequestError("Нет прав на сообщение об оплате.")
+    accrual = (
+        Accrual.objects.filter(
+            pk=accrual_id, contract__tenant_id__in=_tenant_ids_for_user(user)
+        )
+        .select_related("contract__tenant")
+        .first()
+    )
+    if accrual is None:
+        raise PaymentRequestError("Начисление не найдено.")
+    return create_payment_request_core(
+        accrual,
+        amount,
+        user=user,
+        comment="Оплата по договору (сообщено арендатором)",
+        reported_on=reported_on,
+    )
+
+
+@sync_to_async
+def tenant_pending_payment_requests(user: User) -> list[PaymentRequest]:
+    return list(
+        PaymentRequest.objects.filter(
+            tenant_id__in=_tenant_ids_for_user(user),
+            status=PaymentRequest.Status.PENDING,
+        )
+        .select_related("contract", "accrual")
+        .order_by("-created_at", "-pk")[:10]
+    )
+
+
+def _owner_finance_membership(user: User):
+    membership = getattr(user, "owner_membership", None)
+    if membership is None or not membership.has_permission("finance"):
+        raise PaymentRequestError("Нет прав на подтверждение оплат.")
+    return membership
+
+
+@sync_to_async
+def owner_pending_payment_requests(user: User) -> list[PaymentRequest]:
+    membership = _owner_finance_membership(user)
+    building_ids = accessible_buildings(membership).values_list("pk", flat=True)
+    return list(
+        PaymentRequest.objects.filter(
+            status=PaymentRequest.Status.PENDING,
+            contract__premises__building_id__in=building_ids,
+        )
+        .select_related("tenant", "contract", "accrual", "created_by")
+        .order_by("reported_on", "pk")
+    )
+
+
+@sync_to_async
+def owner_confirm_payment_request(user: User, request_id: int) -> PaymentRequest:
+    return confirm_payment_request_core(request_id, user)
+
+
+@sync_to_async
+def owner_reject_payment_request(user: User, request_id: int) -> PaymentRequest:
+    return reject_payment_request_core(request_id, user)
+
+
 STATE_READING_VALUE = "reading:awaiting_value"
 STATE_READING_CONFIRM = "reading:confirm"
+STATE_PAYMENT_AMOUNT = "payment:awaiting_amount"
+STATE_PAYMENT_CONFIRM = "payment:confirm"
 STATE_TTL = timedelta(minutes=30)
 
 MAX_CONSUMPTION = Decimal("100000")
@@ -344,6 +538,21 @@ def parse_reading_value(raw: str) -> Decimal:
         raise ReadingError("Показание не может быть отрицательным.")
     if value.as_tuple().exponent < -3:
         raise ReadingError("Не больше трёх знаков после запятой.")
+    return value
+
+
+def parse_payment_amount(raw: str) -> Decimal:
+    text = (raw or "").strip().replace(" ", "").replace(",", ".")
+    if not text:
+        raise PaymentRequestError("Пришлите сумму числом, например 50000")
+    try:
+        value = Decimal(text)
+    except InvalidOperation as exc:
+        raise PaymentRequestError("Не понял сумму. Пример: 50000 или 50000,50") from exc
+    if value <= 0:
+        raise PaymentRequestError("Сумма должна быть больше нуля.")
+    if value.as_tuple().exponent < -2:
+        raise PaymentRequestError("Не больше двух знаков после запятой.")
     return value
 
 

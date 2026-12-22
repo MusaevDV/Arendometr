@@ -120,6 +120,8 @@ urlpatterns = [
 
     path("payments/", views.payments, name="payments"),
     path("payments/new/", views.payment_new, name="payment_new"),
+    path("payment-requests/<int:pk>/confirm/", views.payment_request_confirm, name="payment_request_confirm"),
+    path("payment-requests/<int:pk>/reject/", views.payment_request_reject, name="payment_request_reject"),
     path("receivables/", views.receivables, name="receivables"),
     path("receivables/export.csv", views.receivables_export, name="receivables_export"),
 

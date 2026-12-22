@@ -18,7 +18,7 @@ from contracts.models import Contract
 from metering.models import ServiceCharge, UtilityService
 from metering.services import building_consumption, total_consumption
 
-from .models import Accrual, AccrualLine
+from .models import Accrual, AccrualLine, Payment, PaymentRequest
 
 MONEY = Decimal("0.01")
 PERCENT = Decimal("0.001")
@@ -33,6 +33,94 @@ def month_end(period: date) -> date:
     if period.month == 12:
         return period.replace(year=period.year + 1, month=1, day=1)
     return period.replace(month=period.month + 1, day=1)
+
+
+class PaymentRequestError(Exception):
+    """Заявку на оплату нельзя создать или подтвердить."""
+
+
+def create_payment_request(
+    accrual: Accrual, amount: Decimal, *, user=None, comment="", reported_on=None
+):
+    """Сообщение арендатора об оплате — до подтверждения не меняет долг."""
+    if amount is None or amount <= 0:
+        raise PaymentRequestError("Сумма должна быть больше нуля.")
+    return PaymentRequest.objects.create(
+        tenant=accrual.contract.tenant,
+        contract=accrual.contract,
+        accrual=accrual,
+        amount=amount,
+        reported_on=reported_on or timezone.localdate(),
+        created_by=user,
+        comment=comment,
+    )
+
+
+@transaction.atomic
+def confirm_payment_request(request_id: int, user) -> PaymentRequest:
+    """Подтвердить заявку и провести оплату датой, когда её внёс арендатор."""
+    from accounts.access import accessible_buildings
+
+    membership = getattr(user, "owner_membership", None)
+    if membership is None or not membership.has_permission("finance"):
+        raise PaymentRequestError("Нет прав на подтверждение оплат.")
+    payment_request = (
+        PaymentRequest.objects.select_for_update()
+        .filter(
+            pk=request_id,
+            contract__premises__building_id__in=accessible_buildings(membership).values("pk"),
+        )
+        .first()
+    )
+    if payment_request is None:
+        raise PaymentRequestError("Заявка не найдена.")
+    if payment_request.status != PaymentRequest.Status.PENDING:
+        raise PaymentRequestError("Эта заявка уже обработана.")
+
+    payment = Payment.objects.create(
+        contract=payment_request.contract,
+        accrual=payment_request.accrual,
+        paid_on=payment_request.reported_on,
+        amount=payment_request.amount,
+        purpose=payment_request.comment
+        or "Оплата по договору (сообщено арендатором)",
+        created_by=payment_request.created_by,
+    )
+    payment_request.status = PaymentRequest.Status.CONFIRMED
+    payment_request.reviewed_at = timezone.now()
+    payment_request.reviewed_by = user
+    payment_request.payment = payment
+    payment_request.save(
+        update_fields=["status", "reviewed_at", "reviewed_by", "payment"]
+    )
+    return payment_request
+
+
+@transaction.atomic
+def reject_payment_request(request_id: int, user) -> PaymentRequest:
+    """Отклонить заявку, не создавая платёж."""
+    from accounts.access import accessible_buildings
+
+    membership = getattr(user, "owner_membership", None)
+    if membership is None or not membership.has_permission("finance"):
+        raise PaymentRequestError("Нет прав на обработку оплат.")
+    payment_request = (
+        PaymentRequest.objects.select_for_update()
+        .filter(
+            pk=request_id,
+            contract__premises__building_id__in=accessible_buildings(membership).values("pk"),
+        )
+        .first()
+    )
+    if payment_request is None:
+        raise PaymentRequestError("Заявка не найдена.")
+    if payment_request.status != PaymentRequest.Status.PENDING:
+        raise PaymentRequestError("Эта заявка уже обработана.")
+    payment_request.status = PaymentRequest.Status.REJECTED
+    payment_request.reviewed_at = timezone.now()
+    payment_request.reviewed_by = user
+    payment_request.save(update_fields=["status", "reviewed_at", "reviewed_by"])
+    return payment_request
 
 
 def add_rent_line(accrual: Accrual) -> AccrualLine:

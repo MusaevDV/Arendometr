@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 import tempfile
 from unittest.mock import AsyncMock, patch
@@ -349,3 +349,138 @@ class MaxDeliveryTests(TestCase):
         send.assert_awaited_once()
         notification = Notification.objects.get(pk=created[0].pk)
         self.assertIsNotNone(notification.max_sent_at)
+
+
+class MaxStatementTests(TestCase):
+    def setUp(self):
+        from accounts.models import OwnerMembership
+        from billing.models import Accrual
+        from buildings.models import Building, Landlord, Premises
+        from contracts.models import Contract
+
+        self.user = User.objects.create_user(
+            "statement_tenant", password="x", role=User.Role.TENANT
+        )
+        self.tenant = Tenant.objects.create(kind=Tenant.Kind.IP, name="Отчётный арендатор", user=self.user)
+        self.landlord = Landlord.objects.create(kind=Landlord.Kind.IP, name="Отчётный владелец")
+        building = Building.objects.create(
+            landlord=self.landlord, name="Отчётный БЦ", address="Москва", total_area=Decimal("1000")
+        )
+        premises = Premises.objects.create(building=building, number="1", area=Decimal("50"))
+        self.contract = Contract.objects.create(
+            number="R-1",
+            signed_on=date(2026, 1, 1),
+            starts_on=date(2026, 1, 1),
+            tenant=self.tenant,
+            premises=premises,
+            area=Decimal("50"),
+            rent_rate=Decimal("1000"),
+        )
+        self.owner_user = User.objects.create_user(
+            "statement_owner", password="x", role=User.Role.LANDLORD
+        )
+        OwnerMembership.objects.create(
+            user=self.owner_user,
+            owner=self.landlord,
+            role=OwnerMembership.Role.OWNER,
+        )
+        self.accrual = Accrual.objects.create(
+            contract=self.contract,
+            period=date(2026, 11, 1),
+            total_amount=Decimal("10000.00"),
+        )
+
+    def test_statement_window_covers_twelve_months(self):
+        self.assertEqual(
+            services.statement_window(date(2026, 12, 22)),
+            (date(2026, 1, 1), date(2026, 12, 1)),
+        )
+
+    def test_accrual_table_12_contains_month_rows_and_total(self):
+        from billing.models import Accrual
+        from maxbot import ui
+
+        Accrual.objects.create(
+            contract=self.contract,
+            period=date(2025, 12, 1),
+            total_amount=Decimal("999.00"),
+        )
+        Accrual.objects.create(
+            contract=self.contract,
+            period=date(2026, 2, 1),
+            total_amount=Decimal("2000.00"),
+        )
+        with patch(
+            "maxbot.services.statement_window",
+            return_value=(date(2026, 1, 1), date(2026, 12, 1)),
+        ):
+            rows = async_to_sync(services.tenant_accruals_12)(self.user)
+        self.assertEqual({row.period for row in rows}, {date(2026, 2, 1), date(2026, 11, 1)})
+        text = ui.accruals_table_12(rows, date(2026, 1, 1), date(2026, 12, 1))
+        self.assertIn("11.2026", text)
+        self.assertIn("Итого начислено", text)
+        self.assertNotIn("999,00", text)
+
+    def test_reconciliation_uses_confirmed_payments_and_opening_balance(self):
+        from billing.models import Accrual, Payment, PaymentRequest
+
+        Accrual.objects.create(
+            contract=self.contract,
+            period=date(2025, 12, 1),
+            total_amount=Decimal("1000.00"),
+        )
+        Payment.objects.create(
+            contract=self.contract, amount=Decimal("500.00"), paid_on=date(2025, 12, 10)
+        )
+        Accrual.objects.create(
+            contract=self.contract,
+            period=date(2026, 1, 1),
+            total_amount=Decimal("2000.00"),
+        )
+        Payment.objects.create(
+            contract=self.contract, amount=Decimal("1500.00"), paid_on=date(2026, 2, 10)
+        )
+        PaymentRequest.objects.create(
+            tenant=self.tenant,
+            contract=self.contract,
+            amount=Decimal("3000.00"),
+            reported_on=date(2026, 3, 10),
+            created_by=self.user,
+        )
+        with patch(
+            "maxbot.services.statement_window",
+            return_value=(date(2026, 1, 1), date(2026, 12, 1)),
+        ):
+            result = async_to_sync(services.tenant_reconciliation)(self.user, self.contract.pk)
+        self.assertEqual(result.opening_balance, Decimal("500.00"))
+        self.assertEqual(result.accrued, Decimal("12000.00"))
+        self.assertEqual(result.paid, Decimal("1500.00"))
+        self.assertEqual(result.closing_balance, Decimal("11000.00"))
+        self.assertEqual(len(result.rows), 12)
+        self.assertEqual(result.rows[1].paid, Decimal("1500.00"))
+
+    def test_tenant_request_and_owner_confirmation_uses_report_date(self):
+        from billing.models import Payment
+
+        payment_request = async_to_sync(services.tenant_create_payment_request)(
+            self.user,
+            self.accrual.pk,
+            Decimal("5000.00"),
+            reported_on=date(2026, 11, 15),
+        )
+        self.assertEqual(payment_request.status, "pending")
+        self.assertFalse(Payment.objects.filter(contract=self.contract).exists())
+        pending = async_to_sync(services.owner_pending_payment_requests)(self.owner_user)
+        self.assertEqual([request.pk for request in pending], [payment_request.pk])
+
+        confirmed = async_to_sync(services.owner_confirm_payment_request)(
+            self.owner_user, payment_request.pk
+        )
+        self.assertEqual(confirmed.status, "confirmed")
+        self.assertEqual(confirmed.payment.paid_on, date(2026, 11, 15))
+        self.assertEqual(confirmed.payment.amount, Decimal("5000.00"))
+
+    def test_payment_amount_parser_accepts_russian_format(self):
+        self.assertEqual(services.parse_payment_amount("50 000,50"), Decimal("50000.50"))
+        with self.assertRaises(services.PaymentRequestError):
+            services.parse_payment_amount("0")
