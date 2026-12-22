@@ -38,6 +38,12 @@ class Tenant(models.Model):
     inn = models.CharField("ИНН", max_length=12, blank=True)
     kpp = models.CharField("КПП", max_length=9, blank=True)
     ogrnip = models.CharField("ОГРНИП / ОГРН", max_length=15, blank=True)
+    registry_status = models.CharField(
+        "Статус по ЕГРЮЛ / ЕГРИП",
+        max_length=30,
+        blank=True,
+        help_text="Заполняется из DaData; при необходимости можно поправить вручную.",
+    )
     passport = models.CharField(
         "Паспорт (для физлица)", max_length=255, blank=True,
         help_text="Серия, номер, кем и когда выдан",
@@ -80,6 +86,32 @@ class Tenant(models.Model):
             return self.name
         prefix = "ИП" if self.kind == self.Kind.IP else "ООО"
         return self.short_name or f"{prefix} {self.name}"
+
+    @property
+    def registry_status_label(self) -> str:
+        return {
+            "ACTIVE": "Действует",
+            "LIQUIDATING": "В ликвидации",
+            "LIQUIDATED": "Ликвидирована",
+            "REORGANIZING": "В реорганизации",
+            "BANKRUPT": "Банкротство",
+            "NOT_FOUND": "Не найдена",
+        }.get(self.registry_status, self.registry_status)
+
+
+class DadataPartyCache(models.Model):
+    """Кэш нормализованных данных DaData по ИНН (для повторных запросов)."""
+
+    inn = models.CharField("ИНН", max_length=12, unique=True)
+    payload = models.JSONField("Данные")
+    fetched_at = models.DateTimeField("Получено", auto_now=True)
+
+    class Meta:
+        verbose_name = "Кэш DaData"
+        verbose_name_plural = "Кэш DaData"
+
+    def __str__(self) -> str:
+        return f"DaData: {self.inn}"
 
 
 class TenantMembership(models.Model):

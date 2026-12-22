@@ -29,6 +29,13 @@ SECRET_KEY = os.environ.get(
 MAX_BOT_TOKEN = os.environ.get("MAX_BOT_TOKEN", "")
 MAX_BOT_USERNAME = os.environ.get("MAX_BOT_USERNAME", "")
 
+DADATA_API_KEY = os.environ.get("DADATA_API_KEY", "")
+DADATA_API_URL = os.environ.get(
+    "DADATA_API_URL",
+    "https://suggestions.dadata.ru/suggestions/api/4_1/rs/findById/party",
+)
+DADATA_TIMEOUT = float(os.environ.get("DADATA_TIMEOUT", "8"))
+
 DEBUG = env_bool("DJANGO_DEBUG", True)
 
 ALLOWED_HOSTS = [

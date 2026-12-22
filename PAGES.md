@@ -93,6 +93,7 @@
 │   ├── /manage/tenants/new/           Новый арендатор
 │   ├── /manage/tenants/<id>/          Карточка + «создать учётную запись»
 │   └── /manage/tenants/<id>/edit/     Редактирование
+├── /manage/dadata/inn/        GET JSON: реквизиты по ИНН (DaData) для форм
 ├── /manage/contracts/         Договоры
 │   ├── /manage/contracts/new/         Новый договор (живой расчёт доли и аренды)
 │   ├── /manage/contracts/<id>/        Карточка договора
@@ -281,6 +282,7 @@ Django-админка остаётся расширенным справочни
 | 76 | CSV оплат | `/manage/reports/payments.csv` | `manage:report_payments_csv` | за период и по зданию |
 | 77 | CSV кредиторки | `/manage/reports/payables.csv` | `manage:report_payables_csv` | по зданию |
 | 78 | CSV налогов | `/manage/reports/taxes.csv` | `manage:report_taxes_csv` | по зданию |
+| 79 | Поиск по ИНН | `/manage/dadata/inn/` | `manage:inn_lookup` | GET JSON для кнопки «Заполнить по ИНН» в формах арендатора и собственника |
 
 ## Права доступа
 

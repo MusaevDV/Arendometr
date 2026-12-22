@@ -12,13 +12,13 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Prefetch, Q, Sum
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import get_random_string
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from accounts.access import (
     accessible_buildings,
@@ -42,6 +42,7 @@ from billing.receivables import BUCKETS, contract_receivables, receivables_summa
 from billing.services import build_accrual, build_month, month_start
 from buildings.models import Building, BuildingDocument, Landlord, LandPlot, Premises
 from contracts.models import Contract, Tenant, TenantMembership
+from contracts.dadata import DadataLookupError, lookup_party_by_inn
 from documents.models import ClosingDocument
 from documents.services import build_documents
 from equipment.models import ContractEquipment, Equipment
@@ -687,6 +688,23 @@ def tenants(request):
 
 
 @landlord_required
+@require_GET
+def inn_lookup(request):
+    """JSON-поиск реквизитов по ИНН для формы арендатора или собственника."""
+    scope = request.GET.get("scope", "tenant")
+    permission = "organization" if scope == "landlord" else "tenants"
+    if scope not in ("tenant", "landlord") or not request.owner_membership.has_permission(
+        permission
+    ):
+        raise PermissionDenied
+    try:
+        result = lookup_party_by_inn(request.GET.get("inn", ""))
+    except DadataLookupError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, **result})
+
+
+@landlord_required
 @owner_permission_required("tenants")
 def tenant_create(request):
     form = TenantForm(request.POST or None)
@@ -704,6 +722,7 @@ def tenant_create(request):
         section="tenants",
         back_url=reverse("manage:tenants"),
         next_url=_safe_next(request, ""),
+        inn_lookup_scope="tenant",
     )
 
 
@@ -766,6 +785,7 @@ def tenant_edit(request, pk):
         section="tenants",
         back_url=reverse("manage:tenant_detail", args=[tenant.pk]),
         next_url=_safe_next(request, ""),
+        inn_lookup_scope="tenant",
     )
 
 
@@ -917,6 +937,7 @@ def landlord_edit(request, pk):
         section="landlords",
         back_url=reverse("manage:landlords"),
         next_url=_safe_next(request, ""),
+        inn_lookup_scope="landlord",
     )
 
 

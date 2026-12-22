@@ -1,0 +1,75 @@
+<script>
+(function () {
+  const scope = "{{ inn_lookup_scope|escapejs }}";
+  const innInput = document.getElementById("id_inn");
+  if (!innInput) return;
+  const field = innInput.closest(".field");
+  if (!field) return;
+
+  const wrap = document.createElement("div");
+  wrap.className = "inn-lookup";
+  wrap.innerHTML = '<button type="button" class="btn" data-inn-lookup>Заполнить по ИНН</button><span class="field-help" data-inn-status aria-live="polite"></span>';
+  field.appendChild(wrap);
+  const button = wrap.querySelector("[data-inn-lookup]");
+  const status = wrap.querySelector("[data-inn-status]");
+
+  const tenantMap = {
+    kind: "kind", name: "name", short_name: "short_name", inn: "inn",
+    kpp: "kpp", ogrnip: "ogrnip", address: "address"
+  };
+  const landlordMap = {
+    kind: "kind", name: "short_name", inn: "inn", kpp: "kpp",
+    ogrnip: "ogrnip", legal_address: "address"
+  };
+
+  function setField(name, value) {
+    const element = document.getElementById("id_" + name);
+    if (!element) return;
+    element.value = value == null ? "" : value;
+    element.dispatchEvent(new Event("input", {bubbles: true}));
+    element.dispatchEvent(new Event("change", {bubbles: true}));
+  }
+
+  button.addEventListener("click", async function () {
+    const inn = innInput.value.trim();
+    if (!inn) {
+      status.className = "field-help error";
+      status.textContent = "Введите ИНН.";
+      return;
+    }
+    button.disabled = true;
+    status.className = "field-help";
+    status.textContent = "Ищу в DaData…";
+    try {
+      const url = "{% url 'manage:inn_lookup' %}?scope=" + encodeURIComponent(scope) + "&inn=" + encodeURIComponent(inn);
+      const response = await fetch(url, {headers: {"Accept": "application/json"}});
+      const data = await response.json();
+      if (!data.ok) {
+        status.className = "field-help error";
+        status.textContent = data.error || "Не удалось найти ИНН.";
+        return;
+      }
+      const fields = data.fields || {};
+      const mapping = scope === "landlord" ? landlordMap : tenantMap;
+      Object.entries(mapping).forEach(function (entry) {
+        const target = entry[0];
+        const source = entry[1];
+        if (Object.prototype.hasOwnProperty.call(fields, source)) setField(target, fields[source]);
+      });
+      if (scope === "tenant") {
+        setField("registry_status", data.status_label || fields.registry_status || "");
+      }
+      let message = data.message || "Реквизиты заполнены.";
+      if (data.status_label) message += " Статус: " + data.status_label + ".";
+      if (data.cached) message += " Данные из кэша.";
+      status.className = "field-help";
+      status.textContent = message;
+    } catch (error) {
+      status.className = "field-help error";
+      status.textContent = "DaData недоступна. Заполните реквизиты вручную и повторите позже.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+})();
+</script>

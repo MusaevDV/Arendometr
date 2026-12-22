@@ -57,6 +57,7 @@ urlpatterns = [
 
     path("tenants/", views.tenants, name="tenants"),
     path("tenants/new/", views.tenant_create, name="tenant_create"),
+    path("dadata/inn/", views.inn_lookup, name="inn_lookup"),
     path("tenants/<int:pk>/", views.tenant_detail, name="tenant_detail"),
     path("tenants/<int:pk>/edit/", views.tenant_edit, name="tenant_edit"),
     path("tenants/<int:pk>/account/", views.tenant_create_account, name="tenant_create_account"),

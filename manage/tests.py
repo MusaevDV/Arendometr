@@ -2,6 +2,7 @@ import re
 import tempfile
 from datetime import date
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -23,7 +24,8 @@ from billing.models import (
 from billing.receivables import contract_receivables
 from billing.services import build_accrual
 from buildings.models import Building, BuildingDocument, LandPlot, Landlord, Premises
-from contracts.models import Contract, Tenant, TenantMembership
+from contracts.models import Contract, DadataPartyCache, Tenant, TenantMembership
+from contracts.tests import dadata_llc_response
 from documents.models import ClosingDocument
 from documents.services import build_documents
 from equipment.models import ContractEquipment, Equipment
@@ -917,6 +919,53 @@ class TenantPanelTests(ManageBase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "MAX-бот не настроен")
+
+
+class DadataEndpointTests(ManageBase):
+    def setUp(self):
+        self.client.force_login(self.landlord_user)
+
+    def test_tenant_inn_lookup_returns_fields_and_caches(self):
+        with patch(
+            "contracts.dadata._request_dadata", return_value=dadata_llc_response()
+        ) as request:
+            response = self.client.get(
+                reverse("manage:inn_lookup"),
+                {"scope": "tenant", "inn": "7707 083 893"},
+            )
+            self.assertEqual(response.status_code, 200)
+            data = response.json()
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["fields"]["kind"], "llc")
+            self.assertEqual(data["fields"]["short_name"], 'ООО "РОМАШКА"')
+            self.assertEqual(data["status_label"], "Действует")
+            self.assertEqual(DadataPartyCache.objects.count(), 1)
+            second = self.client.get(
+                reverse("manage:inn_lookup"),
+                {"scope": "tenant", "inn": "7707083893"},
+            )
+            self.assertTrue(second.json()["cached"])
+            self.assertEqual(request.call_count, 1)
+
+    def test_inn_lookup_reports_invalid_inn_and_skips_api(self):
+        with patch("contracts.dadata._request_dadata") as request:
+            response = self.client.get(
+                reverse("manage:inn_lookup"), {"scope": "tenant", "inn": "123"}
+            )
+            self.assertEqual(response.status_code, 400)
+            self.assertFalse(response.json()["ok"])
+            self.assertIn("10 или 12", response.json()["error"])
+            request.assert_not_called()
+
+    def test_tenant_and_landlord_forms_include_lookup(self):
+        for name, args in [
+            ("manage:tenant_create", []),
+            ("manage:tenant_edit", [self.tenant.pk]),
+            ("manage:landlord_edit", [self.landlord.pk]),
+        ]:
+            response = self.client.get(reverse(name, args=args))
+            self.assertContains(response, "Заполнить по ИНН")
+            self.assertContains(response, "/manage/dadata/inn/")
 
 
 class ContractPanelTests(ManageBase):

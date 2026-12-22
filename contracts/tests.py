@@ -1,11 +1,22 @@
 from datetime import date
+from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
-from .models import Tenant
+from .dadata import (
+    DadataLookupError,
+    DadataNotFound,
+    DadataUnavailable,
+    inn_is_valid,
+    lookup_party_by_inn,
+    normalize_inn,
+)
+from .models import DadataPartyCache, Tenant
 
 
 class TenantAccountActionTests(TestCase):
@@ -41,3 +52,132 @@ class ContractAdminTests(TestCase):
         self.client.force_login(self.admin)
         response = self.client.get(reverse("admin:contracts_contract_add"))
         self.assertEqual(response.status_code, 200)
+
+
+def dadata_llc_response():
+    return {
+        "suggestions": [
+            {
+                "value": "ООО «РОМАШКА»",
+                "data": {
+                    "type": "LEGAL",
+                    "inn": "7707083893",
+                    "kpp": "773601001",
+                    "ogrn": "1027700132195",
+                    "name": {
+                        "full_with_opf": 'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ "РОМАШКА"',
+                        "short_with_opf": 'ООО "РОМАШКА"',
+                        "short": "РОМАШКА",
+                    },
+                    "address": {
+                        "value": "г Москва, ул Вавилова, д 19",
+                        "unrestricted_value": "117312, г Москва, ул Вавилова, д 19",
+                    },
+                    "state": {"status": "ACTIVE", "actuality_date": 1796169600000},
+                    "opf": {"short": "ООО"},
+                },
+            }
+        ]
+    }
+
+
+class DadataLookupTests(TestCase):
+    def test_inn_validation(self):
+        self.assertEqual(normalize_inn(" 7707 083-893 "), "7707083893")
+        self.assertTrue(inn_is_valid("7707083893"))
+        self.assertTrue(inn_is_valid("784806113663"))
+        self.assertFalse(inn_is_valid("7707083894"))
+        self.assertFalse(inn_is_valid("12345"))
+
+    def test_lookup_normalizes_and_caches(self):
+        with patch(
+            "contracts.dadata._request_dadata", return_value=dadata_llc_response()
+        ) as request:
+            first = lookup_party_by_inn("7707083893")
+            self.assertFalse(first["cached"])
+            self.assertEqual(first["fields"]["kind"], "llc")
+            self.assertEqual(first["fields"]["name"], 'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ "РОМАШКА"')
+            self.assertEqual(first["fields"]["short_name"], 'ООО "РОМАШКА"')
+            self.assertEqual(first["fields"]["kpp"], "773601001")
+            self.assertEqual(first["fields"]["ogrnip"], "1027700132195")
+            self.assertEqual(
+                first["fields"]["address"], "117312, г Москва, ул Вавилова, д 19"
+            )
+            self.assertEqual(first["fields"]["registry_status"], "ACTIVE")
+            second = lookup_party_by_inn("770 708 3893")
+            self.assertTrue(second["cached"])
+            self.assertEqual(request.call_count, 1)
+            self.assertEqual(DadataPartyCache.objects.count(), 1)
+
+    def test_active_record_is_preferred_and_ip_is_detected(self):
+        response = {
+            "suggestions": [
+                {
+                    "data": {
+                        "type": "INDIVIDUAL",
+                        "inn": "784806113663",
+                        "name": {
+                            "full": "Иванов Иван Иванович",
+                            "short_with_opf": "ИП Иванов Иван Иванович",
+                        },
+                        "opf": {"short": "ИП"},
+                        "ogrn": "326784700190738",
+                        "address": {"value": "г Санкт-Петербург"},
+                        "state": {"status": "LIQUIDATED", "actuality_date": 1796169600000},
+                    }
+                },
+                {
+                    "data": {
+                        "type": "INDIVIDUAL",
+                        "inn": "784806113663",
+                        "name": {
+                            "full": "Иванов Иван Иванович",
+                            "short_with_opf": "ИП Иванов Иван Иванович",
+                        },
+                        "opf": {"short": "ИП"},
+                        "ogrn": "326784700190738",
+                        "address": {"value": "г Санкт-Петербург"},
+                        "state": {"status": "ACTIVE", "actuality_date": 1700000000000},
+                    }
+                },
+            ]
+        }
+        with patch("contracts.dadata._request_dadata", return_value=response):
+            result = lookup_party_by_inn("784806113663")
+        self.assertEqual(result["fields"]["kind"], "ip")
+        self.assertEqual(result["status"], "ACTIVE")
+        self.assertEqual(result["fields"]["name"], "Иванов Иван Иванович")
+        self.assertEqual(result["fields"]["ogrnip"], "326784700190738")
+        self.assertEqual(result["variants_count"], 2)
+        self.assertIn("несколько записей", result["message"])
+
+    def test_unavailable_api_uses_stale_cache(self):
+        with patch(
+            "contracts.dadata._request_dadata", return_value=dadata_llc_response()
+        ):
+            lookup_party_by_inn("7707083893")
+        DadataPartyCache.objects.update(
+            fetched_at=timezone.now() - timedelta(days=31)
+        )
+        with patch(
+            "contracts.dadata._request_dadata",
+            side_effect=DadataUnavailable("DaData недоступна"),
+        ):
+            result = lookup_party_by_inn("7707083893")
+        self.assertTrue(result["cached"])
+        self.assertTrue(result["stale"])
+        self.assertIn("сохранённые ранее данные", result["message"])
+        self.assertEqual(result["fields"]["kind"], "llc")
+
+    def test_invalid_inn_does_not_call_api(self):
+        with patch("contracts.dadata._request_dadata") as request:
+            with self.assertRaises(DadataLookupError):
+                lookup_party_by_inn("7707083894")
+            request.assert_not_called()
+
+    def test_empty_suggestions_raise_not_found(self):
+        with patch(
+            "contracts.dadata._request_dadata", return_value={"suggestions": []}
+        ):
+            with self.assertRaises(DadataNotFound):
+                lookup_party_by_inn("7707083893")

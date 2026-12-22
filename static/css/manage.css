@@ -230,6 +230,10 @@
 }
 .check-label span { font-size: 14px; font-weight: 500; color: var(--ink); }
 .field-help { display: block; margin: 0; color: var(--muted); font-size: 12px; }
+.inn-lookup { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; }
+.inn-lookup .btn { padding: 6px 10px; font-size: 13px; }
+.inn-lookup .field-help { flex: 1 1 100%; }
+.inn-lookup .field-help.error { color: var(--danger); }
 .field-error input, .field-error select, .field-error textarea { border-color: var(--danger); }
 .calc-preview {
   margin-top: 14px;

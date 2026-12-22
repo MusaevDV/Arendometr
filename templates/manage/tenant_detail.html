@@ -23,6 +23,7 @@
       {% if tenant.inn %}<div><dt>ИНН</dt><dd>{{ tenant.inn }}</dd></div>{% endif %}
       {% if tenant.kpp %}<div><dt>КПП</dt><dd>{{ tenant.kpp }}</dd></div>{% endif %}
       {% if tenant.ogrnip %}<div><dt>ОГРН / ОГРНИП</dt><dd>{{ tenant.ogrnip }}</dd></div>{% endif %}
+      {% if tenant.registry_status %}<div><dt>Статус по ЕГРЮЛ / ЕГРИП</dt><dd>{{ tenant.registry_status_label }}</dd></div>{% endif %}
       {% if tenant.passport %}<div><dt>Паспорт</dt><dd>{{ tenant.passport }}</dd></div>{% endif %}
       {% if tenant.address %}<div><dt>Адрес</dt><dd>{{ tenant.address }}</dd></div>{% endif %}
       {% if tenant.phone %}<div><dt>Телефон</dt><dd>{{ tenant.phone }}</dd></div>{% endif %}

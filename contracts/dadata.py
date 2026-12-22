@@ -1,0 +1,225 @@
+"""Поиск организаций и ИП по ИНН через DaData (Suggestions API)."""
+
+import json
+import logging
+import re
+import urllib.error
+import urllib.request
+from datetime import timedelta
+
+from django.conf import settings
+from django.utils import timezone
+
+from .models import DadataPartyCache
+
+logger = logging.getLogger(__name__)
+
+DADATA_URL = "https://suggestions.dadata.ru/suggestions/api/4_1/rs/findById/party"
+CACHE_TTL = timedelta(days=30)
+
+STATUS_LABELS = {
+    "ACTIVE": "Действует",
+    "LIQUIDATING": "В ликвидации",
+    "LIQUIDATED": "Ликвидирована",
+    "REORGANIZING": "В реорганизации",
+    "BANKRUPT": "Банкротство",
+    "NOT_FOUND": "Не найдена",
+}
+
+
+class DadataLookupError(Exception):
+    """Ошибка, которую можно показать пользователю."""
+
+
+class DadataNotFound(DadataLookupError):
+    pass
+
+
+class DadataUnavailable(DadataLookupError):
+    pass
+
+
+def normalize_inn(value) -> str:
+    return re.sub(r"\D", "", str(value or ""))
+
+
+def inn_is_valid(inn: str) -> bool:
+    if not inn.isdigit() or len(inn) not in (10, 12):
+        return False
+    digits = [int(char) for char in inn]
+    if len(inn) == 10:
+        weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
+        control = sum(digit * weight for digit, weight in zip(digits, weights)) % 11 % 10
+        return control == digits[9]
+    weights_11 = (7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+    weights_12 = (3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+    control_11 = sum(digit * weight for digit, weight in zip(digits, weights_11)) % 11 % 10
+    control_12 = sum(digit * weight for digit, weight in zip(digits, weights_12)) % 11 % 10
+    return control_11 == digits[10] and control_12 == digits[11]
+
+
+def _party_type(data: dict, name: dict) -> str:
+    if data.get("type") == "LEGAL":
+        return "llc"
+    if data.get("type") == "INDIVIDUAL":
+        opf_short = str((data.get("opf") or {}).get("short") or "").upper().replace(".", "").strip()
+        short = str(name.get("short_with_opf") or "").upper()
+        if opf_short == "ИП" or short.startswith("ИП "):
+            return "ip"
+        return "individual"
+    return "individual"
+
+
+def _result_from_suggestion(suggestion: dict, inn: str, variants_count: int = 1) -> dict:
+    data = suggestion.get("data") or {}
+    name = data.get("name") or {}
+    kind = _party_type(data, name)
+    if kind == "llc":
+        value = name.get("full_with_opf") or name.get("full") or name.get("short_with_opf")
+        short = name.get("short_with_opf") or name.get("short") or value
+    elif kind == "ip":
+        value = name.get("full") or name.get("full_with_opf") or name.get("short_with_opf")
+        short = name.get("short_with_opf") or value
+    else:
+        value = name.get("full") or name.get("full_with_opf") or name.get("short_with_opf")
+        short = name.get("short_with_opf") or value
+    value = str(value or suggestion.get("value") or inn).strip()
+    short = str(short or value).strip()
+    address = data.get("address") or {}
+    address_value = str(
+        address.get("unrestricted_value") or address.get("value") or ""
+    ).strip()
+    status = str(
+        (data.get("state") or {}).get("status") or data.get("status") or ""
+    ).strip()
+    fields = {
+        "kind": kind,
+        "name": value[:255],
+        "short_name": short[:100],
+        "inn": str(data.get("inn") or inn)[:12],
+        "kpp": str(data.get("kpp") or "")[:9],
+        "ogrnip": str(data.get("ogrn") or data.get("ogrnip") or "")[:15],
+        "address": address_value[:255],
+        "registry_status": status[:30],
+    }
+    message = "Реквизиты заполнены из DaData. Проверьте их и при необходимости поправьте."
+    if kind == "individual":
+        message = (
+            "Найдено физлицо. Паспорт, телефон и банковские реквизиты заполните вручную."
+        )
+    elif status and status != "ACTIVE":
+        message = (
+            f"Найдена запись со статусом «{STATUS_LABELS.get(status, status)}». "
+            "Проверьте ИНН перед сохранением."
+        )
+    if variants_count > 1:
+        message += " Найдено несколько записей — выбрана действующая/самая свежая."
+    return {
+        "found": True,
+        "inn": inn,
+        "fields": fields,
+        "status": status,
+        "status_label": STATUS_LABELS.get(status, status),
+        "display_name": short,
+        "variants_count": variants_count,
+        "message": message,
+    }
+
+
+def _candidate_key(suggestion: dict):
+    data = suggestion.get("data") or {}
+    state = data.get("state") or {}
+    return (
+        0 if state.get("status") == "ACTIVE" else 1,
+        -(state.get("actuality_date") or 0),
+    )
+
+
+def _request_dadata(inn: str) -> dict:
+    api_key = getattr(settings, "DADATA_API_KEY", "")
+    if not api_key:
+        raise DadataUnavailable(
+            "Поиск по ИНН не настроен: добавьте DADATA_API_KEY в окружение."
+        )
+    request = urllib.request.Request(
+        getattr(settings, "DADATA_API_URL", DADATA_URL),
+        data=json.dumps({"query": inn}).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": f"Token {api_key}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(
+            request, timeout=float(getattr(settings, "DADATA_TIMEOUT", 8))
+        ) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        logger.warning("DaData HTTP %s for INN %s", exc.code, inn)
+        if exc.code in (401, 403):
+            raise DadataUnavailable(
+                "Ключ DaData не принят — проверьте настройку DADATA_API_KEY."
+            ) from exc
+        if exc.code == 429:
+            raise DadataUnavailable(
+                "DaData временно ограничила запросы. Попробуйте позже."
+            ) from exc
+        raise DadataUnavailable(
+            f"DaData вернула ошибку {exc.code}. Попробуйте позже или заполните вручную."
+        ) from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        logger.warning("DaData unavailable for INN %s: %s", inn, exc)
+        raise DadataUnavailable(
+            "DaData временно недоступна. Заполните реквизиты вручную или повторите позже."
+        ) from exc
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise DadataUnavailable("DaData вернула неожиданный ответ. Попробуйте позже.") from exc
+
+
+def lookup_party_by_inn(raw_inn) -> dict:
+    """Вернуть нормализованные реквизиты по ИНН с кэшем на 30 дней."""
+    inn = normalize_inn(raw_inn)
+    if not inn:
+        raise DadataLookupError("Введите ИНН.")
+    if len(inn) not in (10, 12):
+        raise DadataLookupError("ИНН должен содержать 10 или 12 цифр.")
+    if not inn_is_valid(inn):
+        raise DadataLookupError("Проверьте ИНН — контрольная сумма не сходится.")
+
+    cached = DadataPartyCache.objects.filter(inn=inn).first()
+    if cached and timezone.now() - cached.fetched_at < CACHE_TTL:
+        return {**cached.payload, "cached": True, "stale": False}
+
+    try:
+        response = _request_dadata(inn)
+        suggestions = response.get("suggestions") or []
+        candidates = [
+            item
+            for item in suggestions
+            if str((item.get("data") or {}).get("inn") or "") == inn
+        ]
+        if not candidates:
+            raise DadataNotFound(
+                "Организация с таким ИНН не найдена в DaData. Проверьте номер или заполните вручную."
+            )
+        selected = sorted(candidates, key=_candidate_key)[0]
+        result = _result_from_suggestion(selected, inn, len(candidates))
+    except DadataUnavailable:
+        if cached and cached.payload:
+            return {
+                **cached.payload,
+                "cached": True,
+                "stale": True,
+                "message": (
+                    "DaData временно недоступна — показаны сохранённые ранее данные. "
+                    "Проверьте их перед сохранением."
+                ),
+            }
+        raise
+
+    DadataPartyCache.objects.update_or_create(inn=inn, defaults={"payload": result})
+    return {**result, "cached": False, "stale": False}

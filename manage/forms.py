@@ -32,6 +32,12 @@ class LandlordForm(forms.ModelForm):
             "bank_name", "bik", "account",
         )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["inn"].help_text = (
+            "Введите ИНН и нажмите «Заполнить по ИНН» — реквизиты подтянутся из DaData."
+        )
+
 
 class BuildingForm(forms.ModelForm):
     class Meta:
@@ -131,6 +137,13 @@ class TenantForm(forms.ModelForm):
         fields = (
             "kind", "name", "short_name", "inn", "kpp", "ogrnip", "passport",
             "address", "phone", "email", "bank_name", "bik", "account",
+            "registry_status",
+        )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["inn"].help_text = (
+            "Введите ИНН и нажмите «Заполнить по ИНН» — реквизиты подтянутся из DaData."
         )
 
 
