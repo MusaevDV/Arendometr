@@ -46,7 +46,7 @@
 
     <div class="sidebar-links">
       {% if user.is_staff %}<a href="{% url 'admin:index' %}" target="_blank">{% icon "external-link" %}Админка ↗</a>{% endif %}
-      <a href="{% url 'portal:dashboard' %}" target="_blank">{% icon "external-link" %}Кабинет арендатора ↗</a>
+      <a href="{% url 'login' %}?next={% url 'portal:dashboard' %}" target="_blank">{% icon "log-in" %}Вход для арендатора ↗</a>
     </div>
 
     <div class="sidebar-user">

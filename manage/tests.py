@@ -432,6 +432,15 @@ class PanelPagesTests(ManagePanelUrls, ManageBase):
         self.assertContains(response, 'ui-icon')
         self.assertContains(response, "js/ui.js")
 
+    def test_manage_sidebar_links_to_tenant_login(self):
+        self.client.force_login(self.landlord_user)
+        response = self.client.get(reverse("manage:dashboard"))
+        self.assertContains(
+            response,
+            f'href="{reverse("login")}?next={reverse("portal:dashboard")}"',
+        )
+        self.assertNotContains(response, "Кабинет арендатора ↗")
+
 
 class BuildingPanelTests(ManageBase):
     def setUp(self):
