@@ -30,6 +30,7 @@ class Notification(models.Model):
     created_at = models.DateTimeField("Создано", auto_now_add=True)
     read_at = models.DateTimeField("Прочитано", null=True, blank=True)
     email_sent_at = models.DateTimeField("Письмо отправлено", null=True, blank=True)
+    max_sent_at = models.DateTimeField("Отправлено в MAX", null=True, blank=True)
 
     class Meta:
         verbose_name = "Уведомление"

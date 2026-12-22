@@ -2,6 +2,7 @@ from django.contrib import admin, messages
 
 from documents.models import ClosingDocument
 from documents.services import build_documents, send_invoice_email
+from maxbot.delivery import send_invoice_to_max
 from notifications.services import notify_accrual_issued
 
 from .models import (
@@ -103,6 +104,7 @@ class AccrualAdmin(admin.ModelAdmin):
     def issue_accruals(self, request, queryset):
         documents = 0
         emails_sent = 0
+        max_sent = 0
         for accrual in queryset.select_related("contract__tenant", "contract__premises__building"):
             accrual.issue()
             accrual_documents = build_documents(accrual)
@@ -115,10 +117,16 @@ class AccrualAdmin(admin.ModelAdmin):
                 ):
                     sent, _ = send_invoice_email(document)
                     emails_sent += int(sent)
+                if (
+                    document.kind == ClosingDocument.Kind.INVOICE
+                    and not document.max_sent_at
+                ):
+                    sent_max, _ = send_invoice_to_max(document)
+                    max_sent += int(sent_max)
         self.message_user(
             request,
             f"Выставлено: {queryset.count()}, документов сформировано: {documents}, "
-            f"счётов отправлено на email: {emails_sent}.",
+            f"счётов отправлено на email: {emails_sent}, в MAX: {max_sent}.",
             level=messages.SUCCESS,
         )
 

@@ -1397,6 +1397,16 @@ class FinancePanelTests(ManageBase):
         self.assertRedirects(response, reverse("manage:documents"))
         self.assertEqual(len(mail.outbox), 2)
 
+    def test_accrual_issue_passes_invoice_to_max_delivery(self):
+        accrual = build_accrual(self.contract, PERIOD)
+        with patch(
+            "manage.views.send_invoice_to_max",
+            return_value=(True, "Счёт отправлен в MAX: 1."),
+        ) as send:
+            self.client.post(reverse("manage:accrual_issue", args=[accrual.pk]))
+        invoice = accrual.documents.get(kind=ClosingDocument.Kind.INVOICE)
+        send.assert_called_once_with(invoice)
+
 
 class NotificationReminderTests(ManageBase):
     @override_settings(

@@ -20,6 +20,8 @@ class ClosingDocument(models.Model):
     file = models.FileField("Файл", upload_to="documents/%Y/%m/", blank=True)
     emailed_at = models.DateTimeField("Отправлен на email", null=True, blank=True)
     emailed_to = models.CharField("Адресаты email", max_length=500, blank=True)
+    max_sent_at = models.DateTimeField("Отправлен в MAX", null=True, blank=True)
+    max_sent_to = models.CharField("Адресаты MAX", max_length=500, blank=True)
     created_at = models.DateTimeField("Создан", auto_now_add=True)
 
     class Meta:

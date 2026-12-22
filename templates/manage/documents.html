@@ -27,7 +27,7 @@
       <tr>
         <th>Тип</th><th>Номер</th><th>Дата</th><th>Договор / арендатор</th>
         <th>Период</th><th class="num">Сумма</th><th class="num">НДС</th>
-        <th>Email</th><th></th>
+        <th>Email</th><th>MAX</th><th></th>
       </tr>
     </thead>
     <tbody>
@@ -49,6 +49,12 @@
             {% else %}не отправлен{% endif %}
           {% else %}—{% endif %}
         </td>
+        <td>
+          {% if document.kind == 'invoice' %}
+            {% if document.max_sent_at %}отправлен {{ document.max_sent_at|date:"d.m.Y H:i" }}
+            {% else %}не отправлен{% endif %}
+          {% else %}—{% endif %}
+        </td>
         <td class="actions">
           {% if document.file %}
             <a class="btn btn-small" href="{% url 'manage:document_view' document.pk %}" target="_blank" rel="noopener">Открыть</a>
@@ -59,6 +65,11 @@
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
             <button class="btn btn-small" type="submit">{% if document.emailed_at %}Отправить ещё раз{% else %}Отправить счёт{% endif %}</button>
           </form>
+          <form method="post" action="{% url 'manage:document_send_max' document.pk %}" class="action-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-small" type="submit">{% if document.max_sent_at %}В MAX ещё раз{% else %}Отправить в MAX{% endif %}</button>
+          </form>
           {% endif %}
         </td>
       </tr>
@@ -68,7 +79,7 @@
 </section>
 {% else %}
 <div class="card empty">
-  Документов пока нет. Они формируются при выставлении начисления арендатору ИП или ООО.
+  Документов пока нет. Они формируются при выставлении начисления.
 </div>
 {% endif %}
 {% endblock %}

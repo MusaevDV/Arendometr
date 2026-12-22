@@ -54,6 +54,7 @@ from documents.models import ClosingDocument
 from documents.services import build_documents, send_invoice_email
 from equipment.models import ContractEquipment, Equipment
 from maxbot.services import create_tenant_link, create_user_link, link_url
+from maxbot.delivery import send_invoice_to_max
 from metering.models import (
     BuildingMeter,
     BuildingMeterReading,
@@ -605,6 +606,10 @@ def accrual_issue(request, pk):
                 messages.success(request, note)
             else:
                 messages.warning(request, note)
+        if document.kind == ClosingDocument.Kind.INVOICE and not document.max_sent_at:
+            sent_max, note_max = send_invoice_to_max(document)
+            if sent_max:
+                messages.success(request, note_max)
     return redirect("manage:accrual_detail", pk=pk)
 
 
@@ -2378,6 +2383,7 @@ def accrual_generate(request):
     documents_count = 0
     emails_sent = 0
     email_errors: list[str] = []
+    max_sent = 0
     if issue:
         for accrual in accruals_list:
             accrual.issue()
@@ -2399,12 +2405,20 @@ def accrual_generate(request):
                         emails_sent += 1
                     else:
                         email_errors.append(note)
+                if (
+                    document.kind == ClosingDocument.Kind.INVOICE
+                    and not document.max_sent_at
+                ):
+                    sent_max, _ = send_invoice_to_max(document)
+                    max_sent += int(sent_max)
     if accruals_list:
         message = f"За {period:%m.%Y} сформировано начислений: {len(accruals_list)}."
         if issue:
             message += f" Документов сформировано: {documents_count}."
             if emails_sent:
                 message += f" Счётов отправлено на email: {emails_sent}."
+            if max_sent:
+                message += f" Счётов отправлено в MAX: {max_sent}."
         messages.success(request, message)
     elif not errors:
         messages.info(request, f"За {period:%m.%Y} нет действующих договоров для начисления.")
@@ -3232,6 +3246,25 @@ def document_send_email(request, pk):
         pk=pk,
     )
     sent, note = send_invoice_email(document, force=True)
+    if sent:
+        messages.success(request, note)
+    else:
+        messages.warning(request, note)
+    return redirect(_safe_next(request, reverse("manage:documents")))
+
+
+@landlord_required
+@owner_permission_required("finance")
+@require_POST
+def document_send_max(request, pk):
+    document = get_object_or_404(
+        ClosingDocument.objects.filter(
+            accrual__contract__premises__building_id__in=request.building_ids,
+            kind=ClosingDocument.Kind.INVOICE,
+        ),
+        pk=pk,
+    )
+    sent, note = send_invoice_to_max(document, force=True)
     if sent:
         messages.success(request, note)
     else:

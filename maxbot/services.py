@@ -294,6 +294,12 @@ def clear_state(max_user_id: int) -> None:
     MaxState.objects.filter(max_user_id=max_user_id).update(state="", data={})
 
 
+def mark_document_sent_to_max(document, max_user_id: int) -> None:
+    document.max_sent_at = timezone.now()
+    document.max_sent_to = str(max_user_id)[:500]
+    document.save(update_fields=["max_sent_at", "max_sent_to"])
+
+
 @dataclass(frozen=True)
 class MeterInfo:
     meter: Meter

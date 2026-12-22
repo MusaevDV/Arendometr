@@ -107,6 +107,14 @@ def notify_users(
         ):
             notification.email_sent_at = timezone.now()
             notification.save(update_fields=["email_sent_at"])
+        try:
+            from maxbot.delivery import send_text_to_user
+
+            if send_text_to_user(user, _notification_message(notification)):
+                notification.max_sent_at = timezone.now()
+                notification.save(update_fields=["max_sent_at"])
+        except Exception:  # noqa: BLE001 - MAX не должен ломать создание уведомления
+            logger.exception("Не удалось отправить уведомление в MAX user=%s", user.pk)
         created.append(notification)
     return created
 

@@ -1,8 +1,10 @@
 from datetime import timedelta
 from decimal import Decimal
+import tempfile
+from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from accounts.models import User
@@ -240,3 +242,110 @@ class SaveReadingTests(TestCase):
         )
         with self.assertRaises(services.ReadingError):
             async_to_sync(services.save_reading)(other, self.meter.pk, Decimal("150"))
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp(), MAX_BOT_TOKEN="test-token")
+class MaxDeliveryTests(TestCase):
+    def setUp(self):
+        from datetime import date
+
+        from billing.services import build_accrual
+        from buildings.models import Building, Landlord, Premises
+        from contracts.models import Contract
+        from documents.models import ClosingDocument
+        from documents.services import build_documents
+        from maxbot.models import MaxAccount
+
+        self.user = User.objects.create_user(
+            "max_tenant", password="x", role=User.Role.TENANT
+        )
+        tenant = Tenant.objects.create(kind=Tenant.Kind.IP, name="MAX-арендатор", user=self.user)
+        landlord = Landlord.objects.create(kind=Landlord.Kind.IP, name="MAX-владелец")
+        building = Building.objects.create(
+            landlord=landlord, name="MAX-БЦ", address="Москва", total_area=Decimal("1000")
+        )
+        premises = Premises.objects.create(building=building, number="1", area=Decimal("50"))
+        contract = Contract.objects.create(
+            number="MAX-1",
+            signed_on=date(2026, 1, 1),
+            starts_on=date(2026, 1, 1),
+            tenant=tenant,
+            premises=premises,
+            area=Decimal("50"),
+            rent_rate=Decimal("1000"),
+        )
+        accrual = build_accrual(contract, date(2026, 11, 1))
+        documents = build_documents(accrual)
+        self.invoice = next(
+            document
+            for document in documents
+            if document.kind == ClosingDocument.Kind.INVOICE
+        )
+        self.account = MaxAccount.objects.create(user=self.user, max_user_id=123456)
+
+    def test_invoice_is_sent_to_linked_max_account(self):
+        from maxbot.delivery import send_invoice_to_max
+
+        with patch(
+            "maxbot.delivery._send_document_async", new_callable=AsyncMock
+        ) as send:
+            sent, note = send_invoice_to_max(self.invoice)
+        self.assertTrue(sent)
+        self.assertIn("Счёт отправлен в MAX", note)
+        send.assert_awaited_once()
+        args = send.await_args.args
+        self.assertEqual(args[0], 123456)
+        self.assertIn("Счёт на оплату", args[1])
+        self.assertTrue(args[3].endswith(".html"))
+        self.invoice.refresh_from_db()
+        self.assertIsNotNone(self.invoice.max_sent_at)
+        self.assertEqual(self.invoice.max_sent_to, "123456")
+
+        with patch(
+            "maxbot.delivery._send_document_async", new_callable=AsyncMock
+        ) as send_again:
+            sent_again, note_again = send_invoice_to_max(self.invoice)
+        self.assertFalse(sent_again)
+        self.assertIn("уже отправлялся", note_again)
+        send_again.assert_not_awaited()
+
+    def test_invoice_without_max_account_is_skipped(self):
+        from maxbot.delivery import send_invoice_to_max
+        from maxbot.models import MaxAccount
+
+        MaxAccount.objects.filter(pk=self.account.pk).delete()
+        with patch(
+            "maxbot.delivery._send_document_async", new_callable=AsyncMock
+        ) as send:
+            sent, note = send_invoice_to_max(self.invoice)
+        self.assertFalse(sent)
+        self.assertIn("нет привязанного MAX", note)
+        send.assert_not_awaited()
+
+    def test_text_notification_is_delivered_to_linked_max(self):
+        from maxbot.delivery import send_text_to_user
+
+        with patch(
+            "maxbot.delivery._send_text_async", new_callable=AsyncMock
+        ) as send:
+            self.assertTrue(send_text_to_user(self.user, "Привет из Арендометра"))
+        send.assert_awaited_once_with(123456, "Привет из Арендометра")
+
+    def test_notification_center_marks_max_delivery(self):
+        from notifications.models import Notification
+        from notifications.services import notify_users
+
+        with patch(
+            "maxbot.delivery._send_text_async", new_callable=AsyncMock
+        ) as send:
+            created = notify_users(
+                [self.user],
+                kind=Notification.Kind.SYSTEM,
+                title="Проверка MAX",
+                message="Текст уведомления",
+                send_email_notification=False,
+            )
+        self.assertEqual(len(created), 1)
+        send.assert_awaited_once()
+        notification = Notification.objects.get(pk=created[0].pk)
+        self.assertIsNotNone(notification.max_sent_at)

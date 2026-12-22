@@ -170,8 +170,21 @@ def documents_text(documents) -> str:
             f"{document.get_kind_display()} № {document.number} "
             f"от {document.doc_date:%d.%m.%Y} — {money(document.total_amount)}"
         )
-    lines += ["", "Файлы пришлём отдельным сообщением в следующем обновлении."]
+    lines += ["", "Выберите документ ниже — пришлю файл."]
     return "\n".join(lines)
+
+
+def documents_menu(documents):
+    kb = KeyboardBuilder()
+    for document in documents:
+        kind = "Счёт" if document.kind == "invoice" else "УПД"
+        kb.add_callback(
+            text=f"{kind} · {document.accrual.period:%m.%Y} · {money_short(document.total_amount)}",
+            payload=f"tenant:document:{document.pk}",
+        )
+    kb.add_callback(text="← В меню", payload="menu:main")
+    kb.adjust(1)
+    return kb.build()
 
 
 def num(value) -> str:

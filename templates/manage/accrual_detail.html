@@ -99,6 +99,12 @@
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
               <button class="btn btn-small" type="submit">{% if document.emailed_at %}Отправить ещё раз{% else %}Отправить счёт{% endif %}</button>
             </form>
+            <span class="muted small">{% if document.max_sent_at %}· MAX: отправлен {{ document.max_sent_at|date:"d.m.Y H:i" }}{% else %}· MAX: не отправлялся{% endif %}</span>
+            <form method="post" action="{% url 'manage:document_send_max' document.pk %}" class="action-form">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="btn btn-small" type="submit">{% if document.max_sent_at %}В MAX ещё раз{% else %}Отправить в MAX{% endif %}</button>
+            </form>
           {% endif %}
         </li>
         {% endfor %}

@@ -107,6 +107,8 @@ async def on_button(callback: MessageCallback) -> None:
             await _tenant_accrual(callback, actor, payload)
         elif payload == "tenant:documents":
             await _tenant_documents(callback, actor)
+        elif payload.startswith("tenant:document:"):
+            await _tenant_document(callback, actor, payload)
         elif payload == "tenant:readings":
             await _tenant_readings(callback, actor)
         elif payload.startswith("reading:pick:"):
@@ -198,7 +200,53 @@ async def _tenant_accrual(callback: MessageCallback, actor, payload: str) -> Non
 
 async def _tenant_documents(callback: MessageCallback, actor) -> None:
     documents = await services.tenant_documents(actor.user)
-    await _show(callback, ui.documents_text(documents), ui.back_menu())
+    if not documents:
+        await _show(callback, "Документов пока нет.", ui.back_menu())
+        return
+    await _show(callback, ui.documents_text(documents), ui.documents_menu(documents))
+
+
+async def _tenant_document(callback: MessageCallback, actor, payload: str) -> None:
+    try:
+        document_id = int(payload.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        document_id = 0
+    documents = await services.tenant_documents(actor.user, limit=100)
+    document = next((item for item in documents if item.pk == document_id), None)
+    if document is None:
+        log.warning(
+            "Запрошен чужой документ: payload=%s max_user_id=%s",
+            payload,
+            actor.account.max_user_id,
+        )
+        await _show(callback, "Документ не найден.", ui.back_menu())
+        return
+    if not document.file:
+        await _show(callback, "Файл документа не сформирован.", ui.back_menu())
+        return
+    try:
+        await callback.send_message(
+            text=(
+                f"{document.get_kind_display()} № {document.number} "
+                f"от {document.doc_date:%d.%m.%Y} — {ui.money(document.total_amount)}"
+            ),
+            media=[
+                FSInputFile.file(
+                    document.file.path,
+                    file_name=f"{document.number.replace('/', '_')}.html",
+                )
+            ],
+            keyboard=ui.back_menu(),
+        )
+    except Exception:
+        log.exception("Не удалось отправить документ %s в MAX", document.number)
+        await callback.send_message(
+            "Файл документа не удалось отправить. Попросите арендодателя."
+        )
+        return
+    await sync_to_async(services.mark_document_sent_to_max)(
+        document, actor.account.max_user_id
+    )
 
 
 @router.message_created()
