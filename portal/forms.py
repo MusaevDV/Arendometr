@@ -2,8 +2,11 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from django import forms
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.utils.crypto import get_random_string
 
+from contracts.models import TenantMembership
 from metering.models import MeterReading
 
 
@@ -81,3 +84,99 @@ class MeterReadingForm(forms.ModelForm):
         if commit:
             reading.save()
         return reading
+
+
+class TenantMembershipForm(forms.ModelForm):
+    class Meta:
+        model = TenantMembership
+        fields = ("role", "position", "phone", "is_primary")
+
+    def __init__(self, *args, tenant, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tenant = tenant
+
+    def clean_role(self):
+        role = self.cleaned_data.get("role")
+        if (
+            self.instance.pk
+            and self.instance.is_director
+            and role != TenantMembership.Role.DIRECTOR
+            and not TenantMembership.objects.filter(
+                tenant=self.tenant, role=TenantMembership.Role.DIRECTOR
+            )
+            .exclude(pk=self.instance.pk)
+            .exists()
+        ):
+            raise ValidationError(
+                "В команде должен остаться хотя бы один руководитель."
+            )
+        return role
+
+    def save(self, commit=True):
+        membership = super().save(commit=commit)
+        if commit and membership.is_primary:
+            TenantMembership.objects.filter(
+                tenant=self.tenant, is_primary=True
+            ).exclude(pk=membership.pk).update(is_primary=False)
+        return membership
+
+
+class TenantTeamCreateForm(forms.Form):
+    last_name = forms.CharField(label="Фамилия", max_length=150, required=False)
+    first_name = forms.CharField(label="Имя", max_length=150, required=False)
+    email = forms.EmailField(
+        label="Email (логин)",
+        max_length=150,
+        help_text="Сотрудник будет входить в кабинет по этому email.",
+    )
+    role = forms.ChoiceField(
+        label="Роль",
+        choices=TenantMembership.Role.choices,
+        initial=TenantMembership.Role.EMPLOYEE,
+    )
+    position = forms.CharField(label="Должность", max_length=255, required=False)
+    phone = forms.CharField(label="Телефон", max_length=32, required=False)
+    is_primary = forms.BooleanField(label="Основной контакт", required=False)
+
+    def __init__(self, *args, tenant, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tenant = tenant
+        if not self.is_bound:
+            self.initial.setdefault("role", TenantMembership.Role.EMPLOYEE)
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        User = get_user_model()
+        exists = User.objects.filter(username__iexact=email).exists() or User.objects.filter(
+            email__iexact=email
+        ).exists()
+        if exists:
+            raise ValidationError("Пользователь с таким email уже существует.")
+        return email
+
+    def save(self):
+        User = get_user_model()
+        email = self.cleaned_data["email"]
+        password = get_random_string(12)
+        user = User(
+            username=email,
+            email=email,
+            first_name=self.cleaned_data.get("first_name", ""),
+            last_name=self.cleaned_data.get("last_name", ""),
+            role=User.Role.TENANT,
+        )
+        user.set_password(password)
+        user.save()
+        membership = TenantMembership.objects.create(
+            tenant=self.tenant,
+            user=user,
+            role=self.cleaned_data["role"],
+            position=self.cleaned_data.get("position", ""),
+            phone=self.cleaned_data.get("phone", ""),
+            is_primary=self.cleaned_data.get("is_primary", False),
+        )
+        if membership.is_primary:
+            TenantMembership.objects.filter(
+                tenant=self.tenant, is_primary=True
+            ).exclude(pk=membership.pk).update(is_primary=False)
+        return user, password

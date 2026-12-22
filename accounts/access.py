@@ -13,6 +13,21 @@ def get_membership(user):
     return getattr(user, "owner_membership", None)
 
 
+def get_tenant_membership(user):
+    """Членство пользователя в команде арендатора (если есть)."""
+    if not getattr(user, "is_authenticated", False):
+        return None
+    return getattr(user, "tenant_membership", None)
+
+
+def tenant_for_user(user):
+    """Текущий арендатор пользователя: membership или legacy Tenant.user."""
+    membership = get_tenant_membership(user)
+    if membership is not None:
+        return membership.tenant
+    return getattr(user, "tenant", None)
+
+
 def accessible_buildings(membership):
     """Здания, доступные участнику контура (для владельца — все здания)."""
     if membership is None:

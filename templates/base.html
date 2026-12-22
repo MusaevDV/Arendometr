@@ -10,16 +10,17 @@
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="{% url 'portal:dashboard' %}">Аренд<span>о</span>метр</a>
-    {% if user.is_authenticated and user.tenant %}
+    {% if user.is_authenticated and portal_tenant %}
       <nav class="nav">
         <a href="{% url 'portal:contracts' %}">Договоры</a>
         <a href="{% url 'portal:accruals' %}">Начисления</a>
         <a href="{% url 'portal:readings' %}">Показания</a>
         <a href="{% url 'portal:documents' %}">Документы</a>
         <a href="{% url 'portal:max_link' %}">MAX-бот</a>
+        {% if portal_can_manage_team %}<a href="{% url 'portal:team' %}">Команда</a>{% endif %}
       </nav>
       <div class="userbox">
-        <span class="user-name">{{ user.tenant.display_name }}</span>
+        <span class="user-name">{{ portal_tenant.display_name }}</span>
         <form method="post" action="{% url 'logout' %}">
           {% csrf_token %}
           <button class="btn btn-ghost" type="submit">Выйти</button>

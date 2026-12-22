@@ -8,7 +8,11 @@
       У вашей учётной записи недостаточно прав для этого действия.
       Обратитесь к владельцу контура.
     </p>
-    <a class="btn btn-primary" href="{% url 'manage:dashboard' %}">В панель</a>
+    {% if portal_tenant %}
+      <a class="btn btn-primary" href="{% url 'portal:dashboard' %}">В личный кабинет</a>
+    {% else %}
+      <a class="btn btn-primary" href="{% url 'manage:dashboard' %}">В панель</a>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

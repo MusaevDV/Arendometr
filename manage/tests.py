@@ -23,7 +23,7 @@ from billing.models import (
 from billing.receivables import contract_receivables
 from billing.services import build_accrual
 from buildings.models import Building, BuildingDocument, LandPlot, Landlord, Premises
-from contracts.models import Contract, Tenant
+from contracts.models import Contract, Tenant, TenantMembership
 from documents.models import ClosingDocument
 from documents.services import build_documents
 from equipment.models import ContractEquipment, Equipment
@@ -892,6 +892,12 @@ class TenantPanelTests(ManageBase):
         self.assertIsNotNone(tenant.user)
         self.assertEqual(tenant.user.username, "client")
         self.assertEqual(tenant.user.role, User.Role.TENANT)
+        self.assertTrue(
+            TenantMembership.objects.filter(
+                user=tenant.user, tenant=tenant,
+                role=TenantMembership.Role.DIRECTOR,
+            ).exists()
+        )
         self.assertContains(response, "логин client")
 
         user_id = tenant.user_id

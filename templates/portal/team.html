@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Команда — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Команда</h1>
+    <p class="muted">Сотрудники арендатора с доступом в личный кабинет</p>
+  </div>
+  <div class="quick-actions">
+    <a class="btn btn-primary" href="{% url 'portal:team_create' %}">Новый сотрудник</a>
+  </div>
+</div>
+
+<section class="card table-card">
+  <table class="table">
+    <thead>
+      <tr><th>Сотрудник</th><th>Роль</th><th>Должность</th><th>Телефон</th><th>Контакт</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for membership in memberships %}
+      <tr>
+        <td>
+          <strong>{{ membership.user.get_full_name|default:membership.user.username }}</strong>
+          <div class="muted small">{{ membership.user.email }} · логин {{ membership.user.username }}</div>
+          {% if membership.user_id == user.id %}<span class="badge badge-active">это вы</span>{% endif %}
+        </td>
+        <td>{{ membership.get_role_display }}</td>
+        <td>{{ membership.position|default:"—" }}</td>
+        <td>{{ membership.phone|default:"—" }}</td>
+        <td>{% if membership.is_primary %}<span class="badge badge-active">основной</span>{% else %}—{% endif %}</td>
+        <td class="actions">
+          <a class="btn btn-small" href="{% url 'portal:team_edit' membership.pk %}">Изменить</a>
+          {% if membership.user_id != user.id %}
+          <form method="post" action="{% url 'portal:team_delete' membership.pk %}" class="action-form"
+                onsubmit="return confirm('Удалить сотрудника из команды? Доступ в кабинет будет закрыт.');">
+            {% csrf_token %}
+            <button class="btn btn-small btn-danger" type="submit">Удалить</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="6" class="empty">Сотрудники ещё не добавлены.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card" style="margin-top:16px">
+  <h2 class="card-title">Роли и доступ</h2>
+  <p class="muted">
+    <strong>Руководитель</strong> — полный доступ, включая управление командой и отчёты об оплатах.
+  </p>
+  <p class="muted">
+    <strong>Бухгалтер</strong> — просмотр договоров и начислений, документы, сообщения об оплатах.
+  </p>
+  <p class="muted">
+    <strong>Сотрудник</strong> — просмотр данных и передача показаний счётчиков.
+  </p>
+</section>
+{% endblock %}

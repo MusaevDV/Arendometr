@@ -40,7 +40,7 @@ from billing.models import (
 from billing.receivables import BUCKETS, contract_receivables, receivables_summary
 from billing.services import build_accrual, build_month, month_start
 from buildings.models import Building, BuildingDocument, Landlord, LandPlot, Premises
-from contracts.models import Contract, Tenant
+from contracts.models import Contract, Tenant, TenantMembership
 from documents.models import ClosingDocument
 from documents.services import build_documents
 from equipment.models import ContractEquipment, Equipment
@@ -703,12 +703,33 @@ def tenant_detail(request, pk):
         pk=pk,
     )
     account = getattr(tenant.user, "max_account", None) if tenant.user_id else None
+    memberships = list(
+        tenant.memberships.select_related("user").order_by(
+            "-is_primary", "user__last_name", "user__first_name", "user__username"
+        )
+    )
+    if not memberships and tenant.user_id:
+        TenantMembership.objects.get_or_create(
+            user=tenant.user,
+            defaults={
+                "tenant": tenant,
+                "role": TenantMembership.Role.DIRECTOR,
+                "is_primary": True,
+                "phone": tenant.phone,
+            },
+        )
+        memberships = list(
+            tenant.memberships.select_related("user").order_by(
+                "-is_primary", "user__last_name", "user__first_name", "user__username"
+            )
+        )
     context = {
         "section": "tenants",
         "tenant": tenant,
         "account": account,
         "has_user": tenant.user_id is not None,
         "has_usable_password": tenant.user.has_usable_password() if tenant.user_id else False,
+        "memberships": memberships,
         "contracts": tenant.contracts.filter(
             premises__building_id__in=request.building_ids
         ).select_related("premises__building"),
@@ -743,6 +764,15 @@ def tenant_edit(request, pk):
 def tenant_create_account(request, pk):
     tenant = get_object_or_404(Tenant, pk=pk, owner=request.owner)
     if tenant.user_id:
+        TenantMembership.objects.get_or_create(
+            user=tenant.user,
+            defaults={
+                "tenant": tenant,
+                "role": TenantMembership.Role.DIRECTOR,
+                "is_primary": True,
+                "phone": tenant.phone,
+            },
+        )
         messages.warning(request, "У арендатора уже есть учётная запись.")
         return redirect("manage:tenant_detail", pk=pk)
 
@@ -764,6 +794,13 @@ def tenant_create_account(request, pk):
     )
     tenant.user = user
     tenant.save(update_fields=["user"])
+    TenantMembership.objects.create(
+        tenant=tenant,
+        user=user,
+        role=TenantMembership.Role.DIRECTOR,
+        is_primary=True,
+        phone=tenant.phone,
+    )
     messages.success(
         request,
         f"Учётная запись создана: логин {username}, пароль {password}. "

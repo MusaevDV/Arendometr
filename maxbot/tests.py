@@ -35,6 +35,47 @@ class RoleTests(TestCase):
         )
         self.assertEqual(services._role_for(orphan), services.ROLE_GUEST)
 
+    def test_tenant_membership_gives_tenant_role_and_display_name(self):
+        from contracts.models import Tenant, TenantMembership
+
+        tenant = Tenant.objects.create(kind=Tenant.Kind.IP, name="ИП Арендатор")
+        staff = User.objects.create_user(
+            "tenant_staff", password="x", role=User.Role.LANDLORD
+        )
+        TenantMembership.objects.create(
+            tenant=tenant, user=staff, role=TenantMembership.Role.ACCOUNTANT
+        )
+        self.assertEqual(services._role_for(staff), services.ROLE_TENANT)
+        self.assertEqual(services._display_name(staff), tenant.display_name)
+
+    def test_membership_user_sees_tenant_contracts(self):
+        from datetime import date
+        from decimal import Decimal
+
+        from buildings.models import Building, Premises
+        from contracts.models import Contract, Tenant, TenantMembership
+
+        tenant = Tenant.objects.create(kind=Tenant.Kind.IP, name="ИП Арендатор")
+        staff = User.objects.create_user(
+            "member_reader", password="x", role=User.Role.LANDLORD
+        )
+        TenantMembership.objects.create(
+            tenant=tenant, user=staff, role=TenantMembership.Role.EMPLOYEE
+        )
+        building = Building.objects.create(
+            name="БЦ", address="Москва", total_area=Decimal("1000.00")
+        )
+        premises = Premises.objects.create(
+            building=building, number="1", area=Decimal("100.00")
+        )
+        contract = Contract.objects.create(
+            number="M-1", signed_on=date(2026, 1, 1),
+            starts_on=date(2026, 1, 1), tenant=tenant, premises=premises,
+            area=Decimal("100.00"), rent_rate=Decimal("1000.00"),
+        )
+        contracts = async_to_sync(services.tenant_contracts)(staff)
+        self.assertEqual([item.pk for item in contracts], [contract.pk])
+
 
 class ConsumeLinkTests(TestCase):
     def setUp(self):

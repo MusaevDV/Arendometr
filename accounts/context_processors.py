@@ -1,4 +1,4 @@
-from .access import get_membership
+from .access import get_membership, get_tenant_membership, tenant_for_user
 from .permissions import PERMISSION_CODES
 
 
@@ -17,4 +17,17 @@ def manage_context(request):
         "owner": membership.owner,
         "owner_perms": permissions,
         "is_owner": membership.is_owner,
+    }
+
+
+def portal_context(request):
+    user = getattr(request, "user", None)
+    tenant = tenant_for_user(user)
+    if tenant is None:
+        return {}
+    membership = get_tenant_membership(user)
+    return {
+        "portal_tenant": tenant,
+        "portal_membership": membership,
+        "portal_can_manage_team": membership.is_director if membership else True,
     }

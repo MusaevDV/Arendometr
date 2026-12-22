@@ -8,7 +8,7 @@ from django.utils.html import format_html
 from billing.services import build_accrual, month_start
 from equipment.models import ContractEquipment
 
-from .models import Contract, Tenant
+from .models import Contract, Tenant, TenantMembership
 
 
 class ContractEquipmentInline(admin.TabularInline):
@@ -59,6 +59,15 @@ class TenantAdmin(admin.ModelAdmin):
             )
             tenant.user = user
             tenant.save(update_fields=["user"])
+            TenantMembership.objects.get_or_create(
+                user=user,
+                defaults={
+                    "tenant": tenant,
+                    "role": TenantMembership.Role.DIRECTOR,
+                    "is_primary": True,
+                    "phone": tenant.phone,
+                },
+            )
             created.append(f"{tenant.name}: {username} / {password}")
         if created:
             self.message_user(
@@ -74,6 +83,19 @@ class TenantAdmin(admin.ModelAdmin):
         if obj.needs_closing_documents:
             return "Формируются (ИП / юрлицо)"
         return "Не формируются (физлицо)"
+
+
+@admin.register(TenantMembership)
+class TenantMembershipAdmin(admin.ModelAdmin):
+    list_display = (
+        "user", "tenant", "role", "position", "phone", "is_primary",
+    )
+    list_filter = ("tenant", "role", "is_primary")
+    search_fields = (
+        "user__username", "user__email", "user__last_name",
+        "tenant__name", "position",
+    )
+    autocomplete_fields = ("tenant", "user")
 
 
 @admin.register(Contract)

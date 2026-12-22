@@ -7,13 +7,13 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError, transaction
-from django.db.models import DecimalField, F, Sum, Value
+from django.db.models import DecimalField, F, Q, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts.models import User
 from billing.models import Accrual
-from contracts.models import Contract, Tenant
+from contracts.models import Contract, Tenant, TenantMembership
 from documents.models import ClosingDocument
 from equipment.models import ContractEquipment
 from metering.models import Meter, MeterReading
@@ -49,6 +49,8 @@ def _role_for(user: User | None) -> str:
         return ROLE_LANDLORD
     if user.is_superuser:
         return ROLE_LANDLORD
+    if getattr(user, "tenant_membership", None) is not None:
+        return ROLE_TENANT
     if user.role == User.Role.TENANT:
         return ROLE_TENANT
     return ROLE_GUEST
@@ -57,10 +59,32 @@ def _role_for(user: User | None) -> str:
 def _display_name(user: User | None) -> str:
     if user is None:
         return ""
+    membership = getattr(user, "tenant_membership", None)
+    if membership is not None:
+        return membership.tenant.display_name
     tenant = getattr(user, "tenant", None)
     if tenant is not None:
         return tenant.display_name
     return user.get_full_name() or user.username
+
+
+def _tenant_ids_for_user(user: User):
+    """Все арендаторы пользователя: membership и legacy Tenant.user."""
+    return Tenant.objects.filter(
+        Q(memberships__user=user) | Q(user=user)
+    ).values_list("pk", flat=True)
+
+
+def _ensure_tenant_membership(user: User, tenant: Tenant):
+    TenantMembership.objects.get_or_create(
+        user=user,
+        defaults={
+            "tenant": tenant,
+            "role": TenantMembership.Role.DIRECTOR,
+            "is_primary": tenant.user_id == user.pk,
+            "phone": tenant.phone,
+        },
+    )
 
 
 def get_actor(max_user_id: int) -> Actor:
@@ -133,6 +157,8 @@ def consume_link(token: str, max_user_id: int) -> MaxAccount:
         if link.tenant is None:
             raise LinkError("Ссылка ни к кому не привязана.")
         user = _ensure_tenant_user(link.tenant)
+    if link.tenant is not None:
+        _ensure_tenant_membership(user, link.tenant)
 
     existing = MaxAccount.objects.select_related("user").filter(max_user_id=max_user_id).first()
     if existing is not None and existing.user_id and existing.user_id != user.pk:
@@ -155,6 +181,7 @@ def consume_link(token: str, max_user_id: int) -> MaxAccount:
 def _ensure_tenant_user(tenant: Tenant) -> User:
     """Арендатору без учётной записи создаём её — пароль не нужен, вход через MAX."""
     if tenant.user_id:
+        _ensure_tenant_membership(tenant.user, tenant)
         return tenant.user
 
     base = f"tenant{tenant.pk}"
@@ -169,25 +196,9 @@ def _ensure_tenant_user(tenant: Tenant) -> User:
     user.save()
     tenant.user = user
     tenant.save(update_fields=["user"])
+    _ensure_tenant_membership(user, tenant)
     return user
 
-
-@sync_to_async
-def tenant_contracts(user):
-    return list(
-        Contract.objects.filter(tenant__user=user)
-        .select_related("premises__building")
-        .order_by("-starts_on")
-    )
-
-
-@sync_to_async
-def tenant_accruals(user, limit=6):
-    return list(
-        Accrual.objects.filter(contract__tenant__user=user)
-        .select_related("contract", "contract__premises")
-        .order_by("-period")[:limit]
-    )
 
 def _paid_total():
     return Coalesce(
@@ -198,8 +209,9 @@ def _paid_total():
 
 
 def _equipment_totals(user: User) -> dict[int, Decimal]:
+    tenant_ids = _tenant_ids_for_user(user)
     rows = (
-        ContractEquipment.objects.filter(contract__tenant__user=user, is_active=True)
+        ContractEquipment.objects.filter(contract__tenant_id__in=tenant_ids, is_active=True)
         .values("contract_id")
         .annotate(
             total=Sum(
@@ -213,8 +225,9 @@ def _equipment_totals(user: User) -> dict[int, Decimal]:
 
 @sync_to_async
 def tenant_contracts(user: User) -> list[Contract]:
+    tenant_ids = _tenant_ids_for_user(user)
     contracts = list(
-        Contract.objects.filter(tenant__user=user)
+        Contract.objects.filter(tenant_id__in=tenant_ids)
         .select_related("premises__building", "tenant")
         .order_by("-starts_on")
     )
@@ -226,8 +239,9 @@ def tenant_contracts(user: User) -> list[Contract]:
 
 @sync_to_async
 def tenant_accruals(user: User, limit: int = 6) -> list[Accrual]:
+    tenant_ids = _tenant_ids_for_user(user)
     return list(
-        Accrual.objects.filter(contract__tenant__user=user)
+        Accrual.objects.filter(contract__tenant_id__in=tenant_ids)
         .select_related("contract", "contract__premises")
         .annotate(paid_total=_paid_total())
         .prefetch_related("lines")
@@ -237,8 +251,9 @@ def tenant_accruals(user: User, limit: int = 6) -> list[Accrual]:
 
 @sync_to_async
 def tenant_documents(user: User, limit: int = 20) -> list[ClosingDocument]:
+    tenant_ids = _tenant_ids_for_user(user)
     return list(
-        ClosingDocument.objects.filter(accrual__contract__tenant__user=user)
+        ClosingDocument.objects.filter(accrual__contract__tenant_id__in=tenant_ids)
         .select_related("accrual", "accrual__contract")
         .order_by("-doc_date", "-id")[:limit]
     )
@@ -287,8 +302,9 @@ class MeterInfo:
 
 
 def _tenant_meters_sync(user: User) -> list[MeterInfo]:
+    tenant_ids = _tenant_ids_for_user(user)
     meters = list(
-        Meter.objects.filter(premises__contracts__tenant__user=user, is_active=True)
+        Meter.objects.filter(premises__contracts__tenant_id__in=tenant_ids, is_active=True)
         .select_related("premises__building", "service")
         .distinct()
     )

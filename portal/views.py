@@ -3,22 +3,49 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db.models import Sum
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from accounts.access import (
+    get_membership,
+    get_tenant_membership,
+    tenant_for_user,
+)
 from billing.models import Accrual, Payment
-from contracts.models import Contract
+from contracts.models import Contract, TenantMembership
 from documents.models import ClosingDocument
 from metering.models import Meter
+from maxbot.models import MaxLinkToken
 
-from .forms import MeterReadingForm
-from maxbot.services import create_tenant_link, link_url
+from .forms import MeterReadingForm, TenantMembershipForm, TenantTeamCreateForm
+from maxbot.services import create_user_link, link_url
 
 def _tenant(request):
-    return getattr(request.user, "tenant", None)
+    return tenant_for_user(request.user)
+
+
+def _tenant_can(request, code):
+    membership = get_tenant_membership(request.user)
+    if membership is not None:
+        return membership.has_permission(code)
+    return _tenant(request) is not None
+
+
+def tenant_permission_required(code):
+    def decorator(view):
+        @wraps(view)
+        def wrapper(request, *args, **kwargs):
+            if not _tenant_can(request, code):
+                raise PermissionDenied
+            return view(request, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 def tenant_required(view):
@@ -29,8 +56,13 @@ def tenant_required(view):
     def wrapper(request, *args, **kwargs):
         tenant = _tenant(request)
         if tenant is None:
-            messages.info(request, "Личный кабинет доступен арендаторам. Арендодателю — панель управления.")
-            return redirect("manage:dashboard")
+            if get_membership(request.user) is not None:
+                messages.info(
+                    request,
+                    "Личный кабинет доступен арендаторам. Арендодателю — панель управления.",
+                )
+                return redirect("manage:dashboard")
+            raise PermissionDenied
         return view(request, *args, **kwargs)
 
     return wrapper
@@ -146,6 +178,7 @@ def reading_list(request):
 
 
 @tenant_required
+@tenant_permission_required("readings")
 def reading_create(request):
     meter_id = request.GET.get("meter") or request.POST.get("meter")
     meters = _meters_for(request)
@@ -196,6 +229,7 @@ def document_view(request, pk):
 
 
 @tenant_required
+@tenant_permission_required("payments")
 @require_POST
 def payment_create(request):
     """Арендатор сообщает об оплате — создаётся заявка для арендодателя."""
@@ -228,11 +262,137 @@ def max_link(request):
     tenant = _tenant(request)
     link = None
     if request.method == "POST":
-        link = create_tenant_link(tenant, created_by=request.user)
+        link = create_user_link(
+            request.user,
+            kind=MaxLinkToken.Kind.TENANT,
+            created_by=request.user,
+        )
 
-    linked = bool(tenant.user_id and getattr(tenant.user, "max_account", None))
+    linked = bool(getattr(request.user, "max_account", None))
     context = {"tenant": tenant, "linked": linked}
     if link is not None:
         context["url"] = link_url(link.token)
         context["expires_at"] = link.expires_at
     return render(request, "portal/max_link.html", context)
+
+
+def _ensure_legacy_tenant_membership(tenant):
+    """Для старых данных: Tenant.user без TenantMembership становится руководителем."""
+    if tenant.memberships.exists() or not tenant.user_id:
+        return
+    TenantMembership.objects.get_or_create(
+        user_id=tenant.user_id,
+        defaults={
+            "tenant": tenant,
+            "role": TenantMembership.Role.DIRECTOR,
+            "is_primary": True,
+            "phone": tenant.phone,
+        },
+    )
+
+
+@tenant_required
+@tenant_permission_required("team")
+def team(request):
+    tenant = _tenant(request)
+    _ensure_legacy_tenant_membership(tenant)
+    memberships = list(
+        TenantMembership.objects.filter(tenant=tenant)
+        .select_related("user")
+        .order_by("-is_primary", "user__last_name", "user__first_name", "user__username")
+    )
+    return render(
+        request,
+        "portal/team.html",
+        {"tenant": tenant, "memberships": memberships},
+    )
+
+
+@tenant_required
+@tenant_permission_required("team")
+def team_create(request):
+    tenant = _tenant(request)
+    form = TenantTeamCreateForm(request.POST or None, tenant=tenant)
+    if request.method == "POST" and form.is_valid():
+        user, password = form.save()
+        if tenant.user_id is None:
+            tenant.user = user
+            tenant.save(update_fields=["user"])
+        messages.success(
+            request,
+            f"Сотрудник добавлен. Логин: {user.username}, пароль: {password}. "
+            "Пароль показывается один раз — передайте его сотруднику.",
+        )
+        return redirect("portal:team")
+    return render(
+        request,
+        "portal/team_form.html",
+        {"form": form, "tenant": tenant, "title": "Новый сотрудник"},
+    )
+
+
+@tenant_required
+@tenant_permission_required("team")
+def team_edit(request, pk):
+    tenant = _tenant(request)
+    membership = get_object_or_404(
+        TenantMembership.objects.select_related("user"),
+        pk=pk,
+        tenant=tenant,
+    )
+    form = TenantMembershipForm(request.POST or None, instance=membership, tenant=tenant)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Роль и контактные данные сотрудника сохранены.")
+        if membership.user_id == request.user.pk and not membership.is_director:
+            return redirect("portal:dashboard")
+        return redirect("portal:team")
+    return render(
+        request,
+        "portal/team_form.html",
+        {
+            "form": form,
+            "tenant": tenant,
+            "membership": membership,
+            "title": f"Сотрудник: {membership.user}",
+        },
+    )
+
+
+@tenant_required
+@tenant_permission_required("team")
+@require_POST
+def team_delete(request, pk):
+    tenant = _tenant(request)
+    membership = get_object_or_404(
+        TenantMembership.objects.select_related("user"),
+        pk=pk,
+        tenant=tenant,
+    )
+    if membership.user_id == request.user.pk:
+        messages.error(request, "Нельзя удалить из команды самого себя.")
+        return redirect("portal:team")
+    if membership.is_director and not TenantMembership.objects.filter(
+        tenant=tenant, role=TenantMembership.Role.DIRECTOR
+    ).exclude(pk=membership.pk).exists():
+        messages.error(request, "В команде должен остаться хотя бы один руководитель.")
+        return redirect("portal:team")
+
+    was_primary = membership.is_primary
+    user = membership.user
+    if tenant.user_id == user.pk:
+        tenant.user = None
+        tenant.save(update_fields=["user"])
+    membership.delete()
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    if was_primary:
+        remaining = TenantMembership.objects.filter(tenant=tenant)
+        next_membership = remaining.filter(
+            role=TenantMembership.Role.DIRECTOR
+        ).order_by("pk").first() or remaining.order_by("pk").first()
+        if next_membership is not None:
+            next_membership.is_primary = True
+            next_membership.save(update_fields=["is_primary"])
+    messages.success(request, f"Сотрудник {user} удалён из команды.")
+    return redirect("portal:team")

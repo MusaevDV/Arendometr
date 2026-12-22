@@ -39,7 +39,24 @@
 
   <section class="card">
     <h2 class="card-title">Доступ в личный кабинет</h2>
-    {% if has_user %}
+    {% if memberships %}
+      <p class="muted">Сотрудников с доступом: {{ memberships|length }}</p>
+      <ul class="plain-list">
+        {% for membership in memberships %}
+        <li>
+          <strong>{{ membership.user.get_full_name|default:membership.user.username }}</strong>
+          — {{ membership.get_role_display }}
+          {% if membership.is_primary %}<span class="badge badge-active">основной контакт</span>{% endif %}
+          <div class="muted small">
+            {{ membership.user.email }} · логин {{ membership.user.username }}
+            {% if membership.position %} · {{ membership.position }}{% endif %}
+            {% if membership.phone %} · {{ membership.phone }}{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if account %}<p class="field-help">MAX привязан к основной учётной записи.</p>{% endif %}
+    {% elif has_user %}
       <dl class="facts facts-vertical">
         <div><dt>Логин</dt><dd>{{ tenant.user.username }}</dd></div>
         <div><dt>Роль</dt><dd>{{ tenant.user.get_role_display }}</dd></div>
@@ -68,6 +85,10 @@
       </form>
       <p class="field-help">Логин и пароль будут показаны один раз после создания.</p>
       {% endif %}
+    {% endif %}
+
+    {% if memberships %}
+      <p class="field-help">Новых сотрудников руководитель добавляет самостоятельно в кабинете, раздел «Команда».</p>
     {% endif %}
 
     {% if owner_perms.tenants %}

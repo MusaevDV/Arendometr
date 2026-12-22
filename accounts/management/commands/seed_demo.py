@@ -15,7 +15,7 @@ from accounts.models import OwnerMembership
 from billing.models import Payment
 from billing.services import build_month, month_start
 from buildings.models import Building, Landlord, Premises
-from contracts.models import Contract, Tenant
+from contracts.models import Contract, Tenant, TenantMembership
 from documents.services import build_documents
 from metering.models import (
     BuildingMeter,
@@ -149,6 +149,15 @@ class Command(BaseCommand):
             if tenant.user_id != user.id:
                 tenant.user = user
                 tenant.save(update_fields=["user"])
+            TenantMembership.objects.get_or_create(
+                user=user,
+                defaults={
+                    "tenant": tenant,
+                    "role": TenantMembership.Role.DIRECTOR,
+                    "is_primary": True,
+                    "phone": tenant.phone,
+                },
+            )
 
             contract, _ = Contract.objects.get_or_create(
                 number=f"АР-2026-{index:02d}",

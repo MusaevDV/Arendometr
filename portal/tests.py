@@ -1,8 +1,10 @@
 from datetime import date, timedelta
 from decimal import Decimal
+import re
 
 import tempfile
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -10,10 +12,11 @@ from accounts.models import OwnerMembership
 from billing.models import Accrual
 from billing.services import build_accrual, month_start
 from buildings.models import Building, Landlord, Premises
-from contracts.models import Contract, Tenant
+from contracts.models import Contract, Tenant, TenantMembership
 from documents.services import build_documents
 from metering.models import Meter, MeterReading, UtilityService
 from equipment.models import ContractEquipment, Equipment
+from maxbot.models import MaxLinkToken
 
 PERIOD = date(2026, 11, 1)
 
@@ -186,6 +189,175 @@ class PortalTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(self.accrual.payments.filter(amount=Decimal("5000.00")).exists())
         self.assertEqual(self.accrual.debt, self.accrual.total_amount - Decimal("5000.00"))
+
+    def test_tenant_team_page_creates_member_with_login(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("portal:team"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Руководитель")
+        directorship = TenantMembership.objects.get(user=self.user)
+        self.assertEqual(directorship.tenant, self.tenant)
+        self.assertTrue(directorship.is_director)
+        self.assertTrue(directorship.is_primary)
+
+        response = self.client.post(
+            reverse("portal:team_create"),
+            {
+                "last_name": "Иванова", "first_name": "Анна",
+                "email": "Accountant@Example.com", "role": "accountant",
+                "position": "Главный бухгалтер", "phone": "+7 900 000-00-00",
+                "is_primary": "",
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Пароль показывается один раз")
+        password = re.search(
+            r"пароль: ([A-Za-z0-9]+)", response.content.decode()
+        ).group(1)
+        User = get_user_model()
+        staff = User.objects.get(username="accountant@example.com")
+        self.assertEqual(staff.role, User.Role.TENANT)
+        membership = staff.tenant_membership
+        self.assertEqual(membership.tenant, self.tenant)
+        self.assertEqual(membership.role, TenantMembership.Role.ACCOUNTANT)
+        self.assertEqual(membership.position, "Главный бухгалтер")
+        self.assertEqual(membership.phone, "+7 900 000-00-00")
+
+        self.client.logout()
+        self.assertTrue(
+            self.client.login(username="accountant@example.com", password=password)
+        )
+        self.assertEqual(self.client.get(reverse("portal:dashboard")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("portal:team")).status_code, 403)
+
+    def test_tenant_roles_restrict_payment_and_team(self):
+        User = get_user_model()
+        accountant = User.objects.create_user(
+            username="accountant", password="pass12345", role=User.Role.TENANT
+        )
+        TenantMembership.objects.create(
+            tenant=self.tenant, user=accountant,
+            role=TenantMembership.Role.ACCOUNTANT,
+        )
+        employee = User.objects.create_user(
+            username="employee", password="pass12345", role=User.Role.TENANT
+        )
+        TenantMembership.objects.create(
+            tenant=self.tenant, user=employee,
+            role=TenantMembership.Role.EMPLOYEE,
+        )
+        self.client.force_login(accountant)
+        response = self.client.post(
+            reverse("portal:payment_create"),
+            {"accrual": self.accrual.pk, "amount": "100.00"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.accrual.payments.filter(amount=Decimal("100.00")).exists())
+        self.assertEqual(self.client.get(reverse("portal:team")).status_code, 403)
+
+        self.client.force_login(employee)
+        self.assertEqual(self.client.get(reverse("portal:dashboard")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("portal:readings")).status_code, 200)
+        response = self.client.post(
+            reverse("portal:payment_create"),
+            {"accrual": self.accrual.pk, "amount": "100.00"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.get(reverse("portal:team")).status_code, 403)
+
+    def test_tenant_team_edit_delete_and_last_director_protection(self):
+        self.client.force_login(self.user)
+        self.client.get(reverse("portal:team"))
+        director = TenantMembership.objects.get(user=self.user)
+        User = get_user_model()
+        member = User.objects.create_user(
+            username="member", password="pass12345", role=User.Role.TENANT
+        )
+        member_membership = TenantMembership.objects.create(
+            tenant=self.tenant, user=member,
+            role=TenantMembership.Role.ACCOUNTANT,
+        )
+        response = self.client.post(
+            reverse("portal:team_edit", args=[member_membership.pk]),
+            {
+                "role": "employee", "position": "Сотрудник",
+                "phone": "+7 900 000-00-01", "is_primary": "on",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        member_membership.refresh_from_db()
+        director.refresh_from_db()
+        self.assertEqual(member_membership.role, TenantMembership.Role.EMPLOYEE)
+        self.assertEqual(member_membership.position, "Сотрудник")
+        self.assertTrue(member_membership.is_primary)
+        self.assertFalse(director.is_primary)
+
+        response = self.client.post(
+            reverse("portal:team_edit", args=[director.pk]),
+            {"role": "accountant", "position": "", "phone": "", "is_primary": ""},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "хотя бы один руководитель")
+        director.refresh_from_db()
+        self.assertTrue(director.is_director)
+
+        response = self.client.post(
+            reverse("portal:team_delete", args=[director.pk]), follow=True
+        )
+        self.assertContains(response, "Нельзя удалить из команды самого себя")
+        self.assertTrue(TenantMembership.objects.filter(pk=director.pk).exists())
+
+        response = self.client.post(
+            reverse("portal:team_delete", args=[member_membership.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        member.refresh_from_db()
+        director.refresh_from_db()
+        self.assertFalse(member.is_active)
+        self.assertFalse(
+            TenantMembership.objects.filter(pk=member_membership.pk).exists()
+        )
+        self.assertTrue(director.is_primary)
+
+    def test_tenant_team_is_scoped_to_tenant(self):
+        self.client.force_login(self.user)
+        self.client.get(reverse("portal:team"))
+        own_membership = TenantMembership.objects.get(user=self.user)
+        other_membership = TenantMembership.objects.create(
+            tenant=self.other_tenant, user=self.other_user,
+            role=TenantMembership.Role.DIRECTOR, is_primary=True,
+        )
+        self.client.force_login(self.other_user)
+        response = self.client.get(reverse("portal:team"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [membership.pk for membership in response.context["memberships"]],
+            [other_membership.pk],
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("portal:team_edit", args=[own_membership.pk])
+            ).status_code,
+            404,
+        )
+
+    @override_settings(MAX_BOT_USERNAME="test_bot")
+    def test_max_link_creates_personal_link_for_team_member(self):
+        User = get_user_model()
+        member = User.objects.create_user(
+            username="max_member", password="pass12345", role=User.Role.TENANT
+        )
+        TenantMembership.objects.create(
+            tenant=self.tenant, user=member,
+            role=TenantMembership.Role.EMPLOYEE,
+        )
+        self.client.force_login(member)
+        response = self.client.post(reverse("portal:max_link"))
+        self.assertEqual(response.status_code, 200)
+        link = MaxLinkToken.objects.get(user=member)
+        self.assertIsNone(link.tenant)
+        self.assertEqual(link.kind, MaxLinkToken.Kind.TENANT)
 
 
 class HealthzTests(TestCase):

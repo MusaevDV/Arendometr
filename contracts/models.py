@@ -82,6 +82,64 @@ class Tenant(models.Model):
         return self.short_name or f"{prefix} {self.name}"
 
 
+class TenantMembership(models.Model):
+    """Сотрудник арендатора с доступом в личный кабинет.
+
+    У арендатора может быть несколько пользователей. Один пользователь пока
+    относится к одному арендатору (OneToOne — осознанное упрощение MVP, как
+    и у OwnerMembership).
+    """
+
+    class Role(models.TextChoices):
+        DIRECTOR = "director", "Руководитель"
+        ACCOUNTANT = "accountant", "Бухгалтер"
+        EMPLOYEE = "employee", "Сотрудник"
+
+    tenant = models.ForeignKey(
+        Tenant,
+        verbose_name="Арендатор",
+        on_delete=models.CASCADE,
+        related_name="memberships",
+    )
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        verbose_name="Пользователь",
+        on_delete=models.CASCADE,
+        related_name="tenant_membership",
+    )
+    role = models.CharField(
+        "Роль", max_length=20, choices=Role.choices, default=Role.EMPLOYEE
+    )
+    position = models.CharField("Должность", max_length=255, blank=True)
+    phone = models.CharField("Телефон", max_length=32, blank=True)
+    is_primary = models.BooleanField("Основной контакт", default=False)
+    created_at = models.DateTimeField("Создано", auto_now_add=True)
+    updated_at = models.DateTimeField("Изменено", auto_now=True)
+
+    class Meta:
+        verbose_name = "Сотрудник арендатора"
+        verbose_name_plural = "Сотрудники арендатора"
+        ordering = ("tenant", "-is_primary", "user__username")
+
+    def __str__(self) -> str:
+        return f"{self.user} — {self.tenant.display_name} ({self.get_role_display()})"
+
+    @property
+    def is_director(self) -> bool:
+        return self.role == self.Role.DIRECTOR
+
+    def has_permission(self, code: str) -> bool:
+        if self.role == self.Role.DIRECTOR:
+            return True
+        if code == "payments":
+            return self.role in (self.Role.DIRECTOR, self.Role.ACCOUNTANT)
+        if code == "readings":
+            return True
+        if code == "team":
+            return self.role == self.Role.DIRECTOR
+        return False
+
+
 class Contract(models.Model):
     """Договор аренды: площадь, доля в здании, ставка и порядок начисления."""
 
