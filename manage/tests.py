@@ -1366,6 +1366,37 @@ class FinancePanelTests(ManageBase):
             1,
         )
 
+    @override_settings(
+        MAILERS={
+            "default": {
+                "BACKEND": "django.core.mail.backends.locmem.EmailBackend",
+            }
+        }
+    )
+    def test_accrual_issue_emails_invoice_once_and_manual_resend(self):
+        from django.core import mail
+
+        mail.outbox = []
+        self.tenant.email = "tenant@example.com"
+        self.tenant.save(update_fields=["email"])
+        accrual = build_accrual(self.contract, PERIOD)
+        self.client.post(reverse("manage:accrual_issue", args=[accrual.pk]))
+        invoice = accrual.documents.get(kind=ClosingDocument.Kind.INVOICE)
+        self.assertIsNotNone(invoice.emailed_at)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["tenant@example.com"])
+        self.assertIn("счёт на оплату", mail.outbox[0].body)
+
+        self.client.post(reverse("manage:accrual_issue", args=[accrual.pk]))
+        self.assertEqual(len(mail.outbox), 1)
+
+        response = self.client.post(
+            reverse("manage:document_send_email", args=[invoice.pk]),
+            {"next": reverse("manage:documents")},
+        )
+        self.assertRedirects(response, reverse("manage:documents"))
+        self.assertEqual(len(mail.outbox), 2)
+
 
 class NotificationReminderTests(ManageBase):
     @override_settings(

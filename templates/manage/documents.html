@@ -26,7 +26,8 @@
     <thead>
       <tr>
         <th>Тип</th><th>Номер</th><th>Дата</th><th>Договор / арендатор</th>
-        <th>Период</th><th class="num">Сумма</th><th class="num">НДС</th><th></th>
+        <th>Период</th><th class="num">Сумма</th><th class="num">НДС</th>
+        <th>Email</th><th></th>
       </tr>
     </thead>
     <tbody>
@@ -42,10 +43,23 @@
         <td>{{ document.accrual.period|date:"m.Y" }}</td>
         <td class="num">{{ document.total_amount|money }} ₽</td>
         <td class="num">{{ document.vat_amount|money }} ₽</td>
+        <td>
+          {% if document.kind == 'invoice' %}
+            {% if document.emailed_at %}отправлен {{ document.emailed_at|date:"d.m.Y H:i" }}
+            {% else %}не отправлен{% endif %}
+          {% else %}—{% endif %}
+        </td>
         <td class="actions">
           {% if document.file %}
             <a class="btn btn-small" href="{% url 'manage:document_view' document.pk %}" target="_blank" rel="noopener">Открыть</a>
           {% else %}—{% endif %}
+          {% if document.kind == 'invoice' and document.file %}
+          <form method="post" action="{% url 'manage:document_send_email' document.pk %}" class="action-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-small" type="submit">{% if document.emailed_at %}Отправить ещё раз{% else %}Отправить счёт{% endif %}</button>
+          </form>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}

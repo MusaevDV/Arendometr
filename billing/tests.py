@@ -5,6 +5,7 @@ import tempfile
 from io import StringIO
 
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
@@ -12,7 +13,7 @@ from django.test import TestCase, override_settings
 from buildings.models import Building, Landlord, Premises
 from contracts.models import Contract, Tenant
 from documents.models import ClosingDocument
-from documents.services import build_documents
+from documents.services import build_documents, send_invoice_email
 from equipment.models import ContractEquipment, Equipment
 from metering.models import (
     BuildingMeter,
@@ -192,12 +193,78 @@ class DocumentTests(BillingBase):
             self.assertTrue(document.file)
             self.assertEqual(document.total_amount, accrual.total_amount)
 
-    def test_individual_gets_no_documents(self):
+    def test_individual_gets_invoice_without_upd(self):
         self.tenant.kind = Tenant.Kind.INDIVIDUAL
         self.tenant.save()
         accrual = build_accrual(self.contract, PERIOD)
-        self.assertEqual(build_documents(accrual), [])
-        self.assertFalse(accrual.documents.exists())
+        documents = build_documents(accrual)
+        self.assertEqual(len(documents), 1)
+        self.assertEqual(documents[0].kind, ClosingDocument.Kind.INVOICE)
+        self.assertEqual(documents[0].accrual, accrual)
+        self.assertTrue(documents[0].file)
+
+    def test_facsimile_is_embedded_in_invoice(self):
+        self.landlord.signature_image.save(
+            "signature.png", ContentFile(b"signature-bytes"), save=True
+        )
+        self.landlord.stamp_image.save("stamp.png", ContentFile(b"stamp-bytes"), save=True)
+        accrual = build_accrual(self.contract, PERIOD)
+        invoice = next(
+            document
+            for document in build_documents(accrual)
+            if document.kind == ClosingDocument.Kind.INVOICE
+        )
+        invoice.file.open("rb")
+        html = invoice.file.read().decode("utf-8")
+        invoice.file.close()
+        self.assertIn("data:image/png;base64,", html)
+        self.assertIn("c2lnbmF0dXJlLWJ5dGVz", html)
+        self.assertIn('alt="Подпись"', html)
+        self.assertIn('alt="Печать"', html)
+
+    @override_settings(
+        MAILERS={
+            "default": {
+                "BACKEND": "django.core.mail.backends.locmem.EmailBackend",
+            }
+        }
+    )
+    def test_invoice_email_contains_breakdown_and_attachment(self):
+        from django.core import mail
+
+        mail.outbox = []
+        self.tenant.email = "tenant@example.com"
+        self.tenant.save(update_fields=["email"])
+        self.add_readings()
+        ServiceCharge.objects.create(
+            service=self.heating, period=PERIOD, amount=Decimal("50000.00")
+        )
+        accrual = build_accrual(self.contract, PERIOD)
+        invoice = next(
+            document
+            for document in build_documents(accrual)
+            if document.kind == ClosingDocument.Kind.INVOICE
+        )
+        sent, note = send_invoice_email(invoice)
+        self.assertTrue(sent)
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["tenant@example.com"])
+        self.assertIn("Электроэнергия", message.body)
+        self.assertIn("Отопление", message.body)
+        self.assertIn("Аренда", message.body)
+        self.assertEqual(len(message.attachments), 1)
+        filename, content, mimetype = message.attachments[0]
+        self.assertTrue(filename.endswith(".html"))
+        self.assertEqual(mimetype, "text/html")
+        self.assertIn("Счёт на оплату", content)
+        invoice.refresh_from_db()
+        self.assertIsNotNone(invoice.emailed_at)
+        self.assertEqual(invoice.emailed_to, "tenant@example.com")
+        sent_again, note_again = send_invoice_email(invoice)
+        self.assertFalse(sent_again)
+        self.assertIn("уже отправлялся", note_again)
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_vat_for_vat_payer(self):
         self.landlord.is_vat_payer = True

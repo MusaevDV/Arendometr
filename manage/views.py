@@ -51,7 +51,7 @@ from contracts.dadata import (
     validate_inn,
 )
 from documents.models import ClosingDocument
-from documents.services import build_documents
+from documents.services import build_documents, send_invoice_email
 from equipment.models import ContractEquipment, Equipment
 from maxbot.services import create_tenant_link, create_user_link, link_url
 from metering.models import (
@@ -588,21 +588,23 @@ def accrual_issue(request, pk):
         pk=pk,
         contract__premises__building_id__in=request.building_ids,
     )
+    was_issued = accrual.status == Accrual.Status.ISSUED
     accrual.issue()
-    documents = build_documents(accrual)
+    documents = build_documents(accrual, force=was_issued)
     try:
         notify_accrual_issued(accrual, documents)
     except Exception:  # noqa: BLE001 - уведомление не должно ломать выставление
         logger.exception("Не удалось создать уведомление по начислению %s", accrual.pk)
-    if documents:
-        messages.success(
-            request, f"Начисление выставлено, документов сформировано: {len(documents)}."
-        )
-    else:
-        messages.success(
-            request,
-            "Начисление выставлено. Для арендатора-физлица документы не формируются.",
-        )
+    messages.success(
+        request, f"Начисление выставлено, документов сформировано: {len(documents)}."
+    )
+    for document in documents:
+        if document.kind == ClosingDocument.Kind.INVOICE and not document.emailed_at:
+            sent, note = send_invoice_email(document)
+            if sent:
+                messages.success(request, note)
+            else:
+                messages.warning(request, note)
     return redirect("manage:accrual_detail", pk=pk)
 
 
@@ -2374,6 +2376,8 @@ def accrual_generate(request):
         period, force=force, building_ids=request.building_ids
     )
     documents_count = 0
+    emails_sent = 0
+    email_errors: list[str] = []
     if issue:
         for accrual in accruals_list:
             accrual.issue()
@@ -2385,14 +2389,28 @@ def accrual_generate(request):
                 logger.exception(
                     "Не удалось создать уведомление по начислению %s", accrual.pk
                 )
+            for document in documents:
+                if (
+                    document.kind == ClosingDocument.Kind.INVOICE
+                    and not document.emailed_at
+                ):
+                    sent, note = send_invoice_email(document)
+                    if sent:
+                        emails_sent += 1
+                    else:
+                        email_errors.append(note)
     if accruals_list:
         message = f"За {period:%m.%Y} сформировано начислений: {len(accruals_list)}."
         if issue:
             message += f" Документов сформировано: {documents_count}."
+            if emails_sent:
+                message += f" Счётов отправлено на email: {emails_sent}."
         messages.success(request, message)
     elif not errors:
         messages.info(request, f"За {period:%m.%Y} нет действующих договоров для начисления.")
     for error in errors:
+        messages.warning(request, error)
+    for error in email_errors[:3]:
         messages.warning(request, error)
     return redirect(f"{reverse('manage:accruals')}?period={period:%Y-%m}")
 
@@ -3200,3 +3218,22 @@ def documents(request):
             "total": sum((document.total_amount for document in document_list), ZERO),
         },
     )
+
+
+@landlord_required
+@owner_permission_required("finance")
+@require_POST
+def document_send_email(request, pk):
+    document = get_object_or_404(
+        ClosingDocument.objects.filter(
+            accrual__contract__premises__building_id__in=request.building_ids,
+            kind=ClosingDocument.Kind.INVOICE,
+        ),
+        pk=pk,
+    )
+    sent, note = send_invoice_email(document, force=True)
+    if sent:
+        messages.success(request, note)
+    else:
+        messages.warning(request, note)
+    return redirect(_safe_next(request, reverse("manage:documents")))

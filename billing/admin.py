@@ -1,6 +1,7 @@
 from django.contrib import admin, messages
 
-from documents.services import build_documents
+from documents.models import ClosingDocument
+from documents.services import build_documents, send_invoice_email
 from notifications.services import notify_accrual_issued
 
 from .models import (
@@ -101,14 +102,23 @@ class AccrualAdmin(admin.ModelAdmin):
     @admin.action(description="Выставить и сформировать закрывающие документы")
     def issue_accruals(self, request, queryset):
         documents = 0
+        emails_sent = 0
         for accrual in queryset.select_related("contract__tenant", "contract__premises__building"):
             accrual.issue()
             accrual_documents = build_documents(accrual)
             documents += len(accrual_documents)
             notify_accrual_issued(accrual, accrual_documents)
+            for document in accrual_documents:
+                if (
+                    document.kind == ClosingDocument.Kind.INVOICE
+                    and not document.emailed_at
+                ):
+                    sent, _ = send_invoice_email(document)
+                    emails_sent += int(sent)
         self.message_user(
             request,
-            f"Выставлено: {queryset.count()}, документов сформировано: {documents}.",
+            f"Выставлено: {queryset.count()}, документов сформировано: {documents}, "
+            f"счётов отправлено на email: {emails_sent}.",
             level=messages.SUCCESS,
         )
 

@@ -22,6 +22,9 @@
   .sign { margin-top: 18px; font-size: 10px; }
   .sign table td { padding: 2px 4px; }
   .sign .line { border-bottom: 1px solid #000; display: inline-block; min-width: 150px; }
+  .sign .sign-inline { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+  .sign .facsimile-sign { height: 40px; max-width: 130px; object-fit: contain; vertical-align: bottom; }
+  .sign .facsimile-stamp { height: 80px; max-width: 110px; object-fit: contain; vertical-align: middle; }
   .muted { color: #555; }
   @media print {
     body { background: #fff; padding: 0; }
@@ -92,7 +95,13 @@
     <table>
       <tr>
         <td style="width:50%">Индивидуальный предприниматель<br>или руководитель организации</td>
-        <td><span class="line">&nbsp;</span> / {{ landlord.name|default:"" }} /</td>
+        <td>
+          <div class="sign-inline">
+            {% if signature_data_uri %}<img class="facsimile-sign" src="{{ signature_data_uri }}" alt="Подпись">{% endif %}
+            <span class="line">&nbsp;</span> / {{ landlord.name|default:"" }} /
+            {% if stamp_data_uri %}<img class="facsimile-stamp" src="{{ stamp_data_uri }}" alt="Печать">{% endif %}
+          </div>
+        </td>
       </tr>
       <tr>
         <td>Главный бухгалтер</td>

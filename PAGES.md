@@ -34,7 +34,8 @@
 ├── /manage/accruals/          Начисления
 │   ├── /manage/accruals/new/  Новое начисление (вручную или расчётом)
 │   └── /manage/accruals/<id>/ Карточка: строки, оплаты, документы
-└── /manage/documents/<id>/    Закрывающий документ (HTML)
+├── /manage/documents/<id>/    Закрывающий документ (HTML)
+└── /manage/documents/<id>/send-email/  POST: отправить счёт на email
 
 /                              Личный кабинет (арендатор)
 ├── /profile/                  Профиль: ФИО, телефон, email
@@ -294,6 +295,7 @@ Django-админка остаётся расширенным справочни
 | 82 | Подсказки адреса | `/manage/dadata/address/?q=…` | `manage:address_suggest` | GET JSON для асинхронного выбора адреса |
 | 83 | Поиск организации | `/manage/dadata/party/?q=…` | `manage:party_suggest` | GET JSON: поиск по названию, затем заполнение по ИНН |
 | 84 | Банк по БИК | `/manage/dadata/bank/?bik=…` | `manage:bank_lookup` | GET JSON: банк, корр. счёт, статус |
+| 85 | Отправить счёт на email | `/manage/documents/<id>/send-email/` | `manage:document_send_email` | POST: повторная отправка счёта; статус в `emailed_at` |
 
 ## Права доступа
 

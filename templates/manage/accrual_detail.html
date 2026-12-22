@@ -92,13 +92,19 @@
         <li>
           <a class="link" href="{% url 'manage:document_view' document.pk %}" target="_blank">{{ document.get_kind_display }} № {{ document.number }}</a>
           <span class="muted small">{{ document.doc_date|date:"d.m.Y" }} · {{ document.total_amount|money }} ₽</span>
+          {% if document.kind == 'invoice' %}
+            <span class="muted small">{% if document.emailed_at %}· отправлен {{ document.emailed_at|date:"d.m.Y H:i" }}{% else %}· email не отправлялся{% endif %}</span>
+            <form method="post" action="{% url 'manage:document_send_email' document.pk %}" class="action-form">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="btn btn-small" type="submit">{% if document.emailed_at %}Отправить ещё раз{% else %}Отправить счёт{% endif %}</button>
+            </form>
+          {% endif %}
         </li>
         {% endfor %}
       </ul>
-    {% elif accrual.contract.needs_closing_documents %}
-      <p class="muted">Документы появятся после «Выставить и сформировать документы».</p>
     {% else %}
-      <p class="muted">Арендатор — физлицо, закрывающие документы не формируются.</p>
+      <p class="muted">Документы появятся после «Выставить и сформировать документы». УПД формируется только для ИП и юрлиц.</p>
     {% endif %}
   </section>
 

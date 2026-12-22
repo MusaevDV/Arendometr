@@ -147,6 +147,7 @@ urlpatterns = [
 
     path("documents/", views.documents, name="documents"),
     path("documents/<int:pk>/", views.document_view, name="document_view"),
+    path("documents/<int:pk>/send-email/", views.document_send_email, name="document_send_email"),
 
     path("max-link/", views.my_max_link, name="my_max_link"),
 ]

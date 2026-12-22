@@ -8,7 +8,10 @@ from .services import render_document
 
 @admin.register(ClosingDocument)
 class ClosingDocumentAdmin(admin.ModelAdmin):
-    list_display = ("number", "kind", "accrual", "doc_date", "total_amount", "vat_amount", "file_link")
+    list_display = (
+        "number", "kind", "accrual", "doc_date", "total_amount", "vat_amount",
+        "emailed_at", "file_link",
+    )
     list_filter = ("kind", "doc_date")
     search_fields = ("number", "accrual__contract__number", "accrual__contract__tenant__name")
     date_hierarchy = "doc_date"

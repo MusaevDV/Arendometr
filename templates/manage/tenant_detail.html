@@ -39,8 +39,8 @@
       {% if tenant.corr_account %}<div><dt>Корреспондентский счёт</dt><dd>{{ tenant.corr_account }}</dd></div>{% endif %}
       {% if tenant.account %}<div><dt>Расчётный счёт</dt><dd>{{ tenant.account }}</dd></div>{% endif %}
       <div>
-        <dt>Закрывающие документы</dt>
-        <dd>{% if tenant.needs_closing_documents %}формируются{% else %}не формируются (физлицо){% endif %}</dd>
+        <dt>Документы</dt>
+        <dd>{% if tenant.needs_closing_documents %}счёт и УПД{% else %}счёт на оплату (без УПД){% endif %}</dd>
       </div>
     </dl>
   </section>

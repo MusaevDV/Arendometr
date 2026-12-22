@@ -69,10 +69,8 @@
           </li>
         {% endfor %}
       </ul>
-    {% elif accrual.contract.needs_closing_documents %}
-      <p class="muted">Документы ещё не сформированы арендодателем.</p>
     {% else %}
-      <p class="muted">Для договора с физлицом закрывающие документы не формируются.</p>
+      <p class="muted">Документы ещё не сформированы арендодателем.</p>
     {% endif %}
   </section>
 

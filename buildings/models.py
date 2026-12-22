@@ -26,6 +26,20 @@ class Landlord(models.Model):
     account = models.CharField("Расчётный счёт", max_length=20, blank=True)
     corr_account = models.CharField("Корреспондентский счёт", max_length=20, blank=True)
     is_vat_payer = models.BooleanField("Плательщик НДС", default=False)
+    signature_image = models.FileField(
+        "Факсимиле подписи",
+        upload_to="landlords/facsimile/%Y/%m/",
+        blank=True,
+        validators=[FileExtensionValidator(["png", "jpg", "jpeg", "webp"])],
+        help_text="PNG или JPG с прозрачным фоном. Вставляется в счёт и УПД.",
+    )
+    stamp_image = models.FileField(
+        "Факсимиле печати",
+        upload_to="landlords/facsimile/%Y/%m/",
+        blank=True,
+        validators=[FileExtensionValidator(["png", "jpg", "jpeg", "webp"])],
+        help_text="PNG или JPG с прозрачным фоном. Вставляется в счёт и УПД.",
+    )
 
     class Meta:
         verbose_name = "Арендодатель"

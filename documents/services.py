@@ -1,20 +1,51 @@
-"""Формирование закрывающих документов.
+"""Формирование закрывающих документов и отправка счёта на email.
 
-Документы создаются только для ИП и юрлиц. Физлицу ничего не формируется —
-на уровне модели это свойство Tenant.needs_closing_documents.
+Счёт на оплату формируется для всех арендаторов; УПД — только для ИП и
+юрлиц (свойство Tenant.needs_closing_documents).
 """
 
+import base64
+import logging
+import mimetypes
 from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
+from django.core.mail import EmailMessage
+from django.core.validators import validate_email
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone
+
+from notifications.services import absolute_url, tenant_users
 
 from .models import ClosingDocument
 
 VAT_RATE = Decimal(str(getattr(settings, "VAT_RATE", 20)))
+logger = logging.getLogger(__name__)
+
+
+def _money(value) -> str:
+    return f"{value:,.2f}".replace(",", " ").replace(".", ",")
+
+
+def _file_data_uri(file_field) -> str:
+    """Встроить файл в HTML, чтобы счёт с факсимиле открывался и в письме."""
+    if not file_field:
+        return ""
+    try:
+        file_field.open("rb")
+        content = file_field.read()
+        file_field.close()
+    except Exception:  # noqa: BLE001 - отсутствие файла не должно ломать счёт
+        logger.exception("Не удалось прочитать факсимиле %s", file_field.name)
+        return ""
+    if not content:
+        return ""
+    mime = mimetypes.guess_type(file_field.name or "")[0] or "image/png"
+    return f"data:{mime};base64,{base64.b64encode(content).decode('ascii')}"
 
 
 def vat_from_total(total: Decimal) -> Decimal:
@@ -51,6 +82,8 @@ def render_document(document: ClosingDocument) -> str:
         "vat_rate": vat_rate,
         "vat_amount": vat_amount,
         "today": timezone.localdate(),
+        "signature_data_uri": _file_data_uri(landlord.signature_image) if landlord else "",
+        "stamp_data_uri": _file_data_uri(landlord.stamp_image) if landlord else "",
     }
     template = (
         "documents/upd.html"
@@ -61,13 +94,14 @@ def render_document(document: ClosingDocument) -> str:
 
 
 def build_documents(accrual, *, force: bool = False) -> list[ClosingDocument]:
-    """Создать УПД и счёт для начисления. Для физлица возвращает пустой список."""
+    """Создать счёт; УПД — только для ИП и юрлиц."""
     contract = accrual.contract
-    if not contract.needs_closing_documents:
-        return []
+    kinds = [ClosingDocument.Kind.INVOICE]
+    if contract.needs_closing_documents:
+        kinds.insert(0, ClosingDocument.Kind.UPD)
 
     documents: list[ClosingDocument] = []
-    for kind in (ClosingDocument.Kind.UPD, ClosingDocument.Kind.INVOICE):
+    for kind in kinds:
         total = accrual.total_amount
         landlord = contract.premises.building.landlord
         vat = vat_from_total(total) if (landlord and landlord.is_vat_payer) else Decimal("0")
@@ -91,3 +125,111 @@ def build_documents(accrual, *, force: bool = False) -> list[ClosingDocument]:
             document.save()
         documents.append(document)
     return documents
+
+
+def invoice_recipients(tenant) -> list[str]:
+    """Email арендатора и активных пользователей его команды."""
+    candidates = [tenant.email]
+    candidates.extend(user.email for user in tenant_users(tenant))
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in candidates:
+        email = (raw or "").strip()
+        if not email:
+            continue
+        try:
+            validate_email(email)
+        except ValidationError:
+            continue
+        key = email.lower()
+        if key not in seen:
+            seen.add(key)
+            result.append(email)
+    return result
+
+
+def invoice_email_text(document: ClosingDocument) -> tuple[str, str]:
+    """Тема и текст письма с построчной расшифровкой начисления."""
+    accrual = document.accrual
+    contract = accrual.contract
+    lines = list(accrual.lines.select_related("service").order_by("pk"))
+    subject = f"Счёт на оплату № {document.number} за {accrual.period:%m.%Y}"
+    line_text = "\n".join(
+        f"  — {line.description}: {_money(line.amount)} ₽" for line in lines
+    )
+    body = "\n".join(
+        [
+            "Здравствуйте!",
+            "",
+            f"Направляем счёт на оплату № {document.number} "
+            f"от {document.doc_date:%d.%m.%Y} за {accrual.period:%m.%Y}.",
+            f"Договор № {contract.number}.",
+            "",
+            "Расшифровка начисления:",
+            line_text or "  (строки не указаны)",
+            "",
+            f"Итого к оплате: {_money(accrual.total_amount)} ₽.",
+            f"Срок оплаты: {accrual.due_date:%d.%m.%Y}.",
+            "",
+            "Счёт во вложении. Он также доступен в личном кабинете:",
+            absolute_url(reverse("portal:document_view", args=[document.pk])),
+        ]
+    )
+    return subject, body
+
+
+def send_invoice_email(document: ClosingDocument, *, force: bool = False) -> tuple[bool, str]:
+    """Отправить счёт на email получателям арендатора.
+
+    Повторная автоматическая отправка не выполняется, если счёт уже был
+    отправлен. Ручная отправка передаёт force=True.
+    """
+    if document.kind != ClosingDocument.Kind.INVOICE:
+        return False, "На email отправляется только счёт на оплату."
+    if document.emailed_at and not force:
+        return False, "Счёт уже отправлялся на email."
+    if not document.file:
+        return False, "Файл счёта не сформирован."
+    recipients = invoice_recipients(document.accrual.contract.tenant)
+    if not recipients:
+        return (
+            False,
+            "У арендатора не указан email: добавьте email в карточке арендатора "
+            "или в профиле пользователя.",
+        )
+    try:
+        document.file.open("rb")
+        content = document.file.read()
+        document.file.close()
+    except Exception:  # noqa: BLE001
+        logger.exception("Не удалось прочитать файл счёта %s", document.pk)
+        return False, "Не удалось прочитать файл счёта."
+
+    subject, body = invoice_email_text(document)
+    filename = f"{document.number.replace('/', '_')}.html"
+    sent_to: list[str] = []
+    failed: list[str] = []
+    for recipient in recipients:
+        try:
+            message = EmailMessage(
+                subject,
+                body,
+                settings.DEFAULT_FROM_EMAIL,
+                [recipient],
+            )
+            message.attach(filename, content.decode("utf-8"), "text/html")
+            message.send(fail_silently=False)
+        except Exception:  # noqa: BLE001 -_email failure returns status
+            logger.exception("Не удалось отправить счёт %s на %s", document.number, recipient)
+            failed.append(recipient)
+        else:
+            sent_to.append(recipient)
+    if not sent_to:
+        return False, "Не удалось отправить счёт на email — проверьте настройки почты."
+    document.emailed_at = timezone.now()
+    document.emailed_to = ", ".join(sent_to)[:500]
+    document.save(update_fields=["emailed_at", "emailed_to"])
+    message = f"Счёт отправлен на email: {', '.join(sent_to)}."
+    if failed:
+        message += f" Не удалось: {', '.join(failed)}."
+    return True, message

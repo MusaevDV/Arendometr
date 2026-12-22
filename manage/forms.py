@@ -30,6 +30,7 @@ class LandlordForm(forms.ModelForm):
             "kind", "name", "inn", "kpp", "ogrnip", "is_vat_payer",
             "legal_address", "phone", "email",
             "bank_name", "bik", "corr_account", "account",
+            "signature_image", "stamp_image",
         )
 
     def __init__(self, *args, **kwargs):

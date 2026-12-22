@@ -197,10 +197,8 @@
       {% endfor %}
     </tbody>
   </table>
-  {% elif contract.needs_closing_documents %}
-    <p class="muted">Документы появятся после выставления начисления.</p>
   {% else %}
-    <p class="muted">Арендатор — физлицо, закрывающие документы не формируются.</p>
+    <p class="muted">Документы появятся после выставления начисления. УПД формируется только для ИП и юрлиц.</p>
   {% endif %}
 </section>
 {% endblock %}
