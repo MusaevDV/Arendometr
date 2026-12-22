@@ -29,13 +29,16 @@ class LandlordForm(forms.ModelForm):
         fields = (
             "kind", "name", "inn", "kpp", "ogrnip", "is_vat_payer",
             "legal_address", "phone", "email",
-            "bank_name", "bik", "account",
+            "bank_name", "bik", "corr_account", "account",
         )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["inn"].help_text = (
             "Введите ИНН и нажмите «Заполнить по ИНН» — реквизиты подтянутся из DaData."
+        )
+        self.fields["bik"].help_text = (
+            "Введите 9 цифр БИК и нажмите «Заполнить по БИК» — банк и корр. счёт подтянутся из DaData."
         )
 
 
@@ -140,6 +143,7 @@ class TenantForm(forms.ModelForm):
             "director_position", "okved", "okved_name", "tax_system",
             "employee_count", "website", "passport", "address", "phone",
             "email", "bank_name", "bik", "account",
+            "corr_account",
         )
         widgets = {"registration_date": DATE_WIDGET}
 
@@ -147,6 +151,9 @@ class TenantForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["inn"].help_text = (
             "Введите ИНН и нажмите «Заполнить по ИНН» — реквизиты подтянутся из DaData."
+        )
+        self.fields["bik"].help_text = (
+            "Введите 9 цифр БИК и нажмите «Заполнить по БИК» — банк и корр. счёт подтянутся из DaData."
         )
 
 
@@ -363,8 +370,17 @@ class PaymentForm(forms.ModelForm):
 class SupplierForm(forms.ModelForm):
     class Meta:
         model = Supplier
-        fields = ("name", "inn", "kpp", "phone", "email", "note")
+        fields = (
+            "name", "inn", "kpp", "phone", "email",
+            "bank_name", "bik", "corr_account", "account", "note",
+        )
         widgets = {"note": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["bik"].help_text = (
+            "Введите 9 цифр БИК и нажмите «Заполнить по БИК» — банк и корр. счёт подтянутся из DaData."
+        )
 
 
 class SupplierInvoiceForm(forms.ModelForm):

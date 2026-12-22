@@ -8,7 +8,9 @@
   <link rel="stylesheet" href="{% static 'css/manage.css' %}">
   <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
 </head>
-<body class="manage-body" data-section="{{ section|default:'' }}">
+<body class="manage-body" data-section="{{ section|default:'' }}"
+      data-dadata-address-url="{% url 'manage:address_suggest' %}"
+      data-dadata-bank-url="{% url 'manage:bank_lookup' %}">
 {% include "includes/icons.html" %}
 <div class="manage-shell">
   <aside class="sidebar">
@@ -67,6 +69,7 @@
     {% block content %}{% endblock %}
   </main>
 </div>
+<script src="{% static 'js/dadata-forms.js' %}" defer></script>
 <script src="{% static 'js/ui.js' %}" defer></script>
 </body>
 </html>

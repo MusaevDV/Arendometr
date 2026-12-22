@@ -44,7 +44,10 @@ from buildings.models import Building, BuildingDocument, Landlord, LandPlot, Pre
 from contracts.models import Contract, Tenant, TenantMembership
 from contracts.dadata import (
     DadataLookupError,
+    lookup_bank_by_bic,
     lookup_party_by_inn,
+    suggest_address,
+    suggest_party_by_name,
     validate_inn,
 )
 from documents.models import ClosingDocument
@@ -91,6 +94,12 @@ from .forms import (
 MONEY = Decimal("0.01")
 ZERO = Decimal("0")
 logger = logging.getLogger(__name__)
+DADATA_SCOPE_PERMISSIONS = {
+    "tenant": "tenants",
+    "landlord": "organization",
+    "building": "properties",
+    "supplier": "finance",
+}
 
 
 def landlord_required(view):
@@ -739,6 +748,50 @@ def inn_lookup(request):
     return JsonResponse({"ok": True, **result})
 
 
+def _dadata_scope_allowed(request, scope: str) -> bool:
+    permission = DADATA_SCOPE_PERMISSIONS.get(scope)
+    return bool(permission and request.owner_membership.has_permission(permission))
+
+
+@landlord_required
+@require_GET
+def address_suggest(request):
+    scope = request.GET.get("scope", "tenant")
+    if not _dadata_scope_allowed(request, scope):
+        raise PermissionDenied
+    try:
+        items = suggest_address(request.GET.get("q", ""))
+    except DadataLookupError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "suggestions": items})
+
+
+@landlord_required
+@require_GET
+def party_suggest(request):
+    scope = request.GET.get("scope", "tenant")
+    if scope not in ("tenant", "landlord") or not _dadata_scope_allowed(request, scope):
+        raise PermissionDenied
+    try:
+        items = suggest_party_by_name(request.GET.get("q", ""))
+    except DadataLookupError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "suggestions": items})
+
+
+@landlord_required
+@require_GET
+def bank_lookup(request):
+    scope = request.GET.get("scope", "tenant")
+    if not _dadata_scope_allowed(request, scope):
+        raise PermissionDenied
+    try:
+        result = lookup_bank_by_bic(request.GET.get("bik", ""))
+    except DadataLookupError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, **result})
+
+
 def _saved_tenant_fields(request, inn, kind=None):
     """Данные арендатора этого собственника для повторного заполнения по ИНН."""
     tenant = (
@@ -772,6 +825,7 @@ def _saved_tenant_fields(request, inn, kind=None):
         "email": tenant.email,
         "bank_name": tenant.bank_name,
         "bik": tenant.bik,
+        "corr_account": tenant.corr_account,
         "account": tenant.account,
     }
     return {

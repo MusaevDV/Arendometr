@@ -95,6 +95,9 @@
 │   ├── /manage/tenants/<id>/          Карточка + «создать учётную запись»
 │   └── /manage/tenants/<id>/edit/     Редактирование
 ├── /manage/dadata/inn/        GET JSON: реквизиты по ИНН (DaData) для форм
+├── /manage/dadata/address/    GET JSON: подсказки адреса (DaData)
+├── /manage/dadata/party/      GET JSON: поиск организаций по названию
+├── /manage/dadata/bank/       GET JSON: банк по БИК (DaData)
 ├── /manage/contracts/         Договоры
 │   ├── /manage/contracts/new/         Новый договор (живой расчёт доли и аренды)
 │   ├── /manage/contracts/<id>/        Карточка договора
@@ -288,6 +291,9 @@ Django-админка остаётся расширенным справочни
 | 79 | Поиск по ИНН | `/manage/dadata/inn/` | `manage:inn_lookup` | GET JSON для кнопки «Заполнить по ИНН» в формах арендатора и собственника |
 | 80 | Тарифы по месяцам | `/manage/services/<id>/tariffs/` | `manage:service_tariffs` | месячные тарифы услуги «По счётчику» |
 | 81 | Архив оборудования | `/manage/equipment/<id>/archive/` | `manage:equipment_archive` | POST: скрыть свободное оборудование; вернуть через админку |
+| 82 | Подсказки адреса | `/manage/dadata/address/?q=…` | `manage:address_suggest` | GET JSON для асинхронного выбора адреса |
+| 83 | Поиск организации | `/manage/dadata/party/?q=…` | `manage:party_suggest` | GET JSON: поиск по названию, затем заполнение по ИНН |
+| 84 | Банк по БИК | `/manage/dadata/bank/?bik=…` | `manage:bank_lookup` | GET JSON: банк, корр. счёт, статус |
 
 ## Права доступа
 

@@ -12,7 +12,7 @@ class LandlordAdmin(admin.ModelAdmin):
     fieldsets = (
         (None, {"fields": ("kind", "name", "inn", "kpp", "ogrnip", "is_vat_payer")}),
         ("Контакты", {"fields": ("legal_address", "phone", "email")}),
-        ("Банк", {"fields": ("bank_name", "bik", "account")}),
+        ("Банк", {"fields": ("bank_name", "bik", "corr_account", "account")}),
     )
 
 

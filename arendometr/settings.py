@@ -34,6 +34,10 @@ DADATA_API_URL = os.environ.get(
     "DADATA_API_URL",
     "https://suggestions.dadata.ru/suggestions/api/4_1/rs/findById/party",
 )
+DADATA_API_BASE = os.environ.get(
+    "DADATA_API_BASE",
+    "https://suggestions.dadata.ru/suggestions/api/4_1/rs",
+)
 DADATA_TIMEOUT = float(os.environ.get("DADATA_TIMEOUT", "8"))
 
 DEBUG = env_bool("DJANGO_DEBUG", True)

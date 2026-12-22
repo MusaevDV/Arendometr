@@ -1,6 +1,7 @@
 """Поиск организаций и ИП по ИНН через DaData (Suggestions API)."""
 
 import json
+import hashlib
 import logging
 import re
 import urllib.error
@@ -8,6 +9,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone as datetime_timezone
 
 from django.conf import settings
+from django.core.cache import cache
 from django.utils import timezone
 
 from .models import DadataPartyCache
@@ -17,6 +19,9 @@ logger = logging.getLogger(__name__)
 DADATA_URL = "https://suggestions.dadata.ru/suggestions/api/4_1/rs/findById/party"
 CACHE_TTL = timedelta(days=30)
 CACHE_SCHEMA = 2
+ADDRESS_CACHE_TTL = 24 * 60 * 60
+PARTY_SUGGEST_CACHE_TTL = 24 * 60 * 60
+BANK_CACHE_TTL = 30 * 24 * 60 * 60
 
 STATUS_LABELS = {
     "ACTIVE": "Действует",
@@ -212,16 +217,16 @@ def _candidate_key(suggestion: dict):
     )
 
 
-def _request_dadata(inn: str) -> dict:
+def _request_dadata_endpoint(url: str, payload: dict, label: str) -> dict:
     api_key = getattr(settings, "DADATA_API_KEY", "")
     if not api_key:
         raise DadataUnavailable(
-            "Поиск по ИНН не настроен: добавьте DADATA_API_KEY в окружение."
+            "DaData не настроена: добавьте DADATA_API_KEY в окружение."
         )
-    logger.info("DaData findById/party request: INN %s", inn)
+    logger.info("DaData request: %s", label)
     request = urllib.request.Request(
-        getattr(settings, "DADATA_API_URL", DADATA_URL),
-        data=json.dumps({"query": inn}).encode("utf-8"),
+        url,
+        data=json.dumps(payload).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
@@ -235,7 +240,7 @@ def _request_dadata(inn: str) -> dict:
         ) as response:
             raw = response.read()
     except urllib.error.HTTPError as exc:
-        logger.warning("DaData HTTP %s for INN %s", exc.code, inn)
+        logger.warning("DaData HTTP %s for %s", exc.code, label)
         if exc.code in (401, 403):
             raise DadataUnavailable(
                 "Ключ DaData не принят — проверьте настройку DADATA_API_KEY."
@@ -248,7 +253,7 @@ def _request_dadata(inn: str) -> dict:
             f"DaData вернула ошибку {exc.code}. Попробуйте позже или заполните вручную."
         ) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        logger.warning("DaData unavailable for INN %s: %s", inn, exc)
+        logger.warning("DaData unavailable for %s: %s", label, exc)
         raise DadataUnavailable(
             "DaData временно недоступна. Заполните реквизиты вручную или повторите позже."
         ) from exc
@@ -256,6 +261,28 @@ def _request_dadata(inn: str) -> dict:
         return json.loads(raw)
     except (TypeError, ValueError) as exc:
         raise DadataUnavailable("DaData вернула неожиданный ответ. Попробуйте позже.") from exc
+
+
+def _request_dadata(inn: str) -> dict:
+    return _request_dadata_endpoint(
+        getattr(settings, "DADATA_API_URL", DADATA_URL),
+        {"query": inn},
+        f"findById/party INN {inn}",
+    )
+
+
+def _suggestions_url(path: str) -> str:
+    base = getattr(
+        settings,
+        "DADATA_API_BASE",
+        "https://suggestions.dadata.ru/suggestions/api/4_1/rs",
+    ).rstrip("/")
+    return f"{base}/{path.lstrip('/')}"
+
+
+def _cache_key(prefix: str, query: str) -> str:
+    digest = hashlib.sha256(query.encode("utf-8")).hexdigest()
+    return f"dadata:{prefix}:{digest}"
 
 
 def lookup_party_by_inn(raw_inn) -> dict:
@@ -299,3 +326,137 @@ def lookup_party_by_inn(raw_inn) -> dict:
 
     DadataPartyCache.objects.update_or_create(inn=inn, defaults={"payload": result})
     return {**result, "cached": False, "stale": False, "source": "dadata"}
+
+
+def suggest_address(query) -> list[dict]:
+    """Подсказки адреса из DaData; кэш 24 часа, запрос — после 4 символов."""
+    normalized = " ".join(str(query or "").split())[:300]
+    if len(normalized) < 4:
+        return []
+    key = _cache_key("address", normalized.lower())
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    response = _request_dadata_endpoint(
+        _suggestions_url("suggest/address"),
+        {"query": normalized, "count": 6},
+        "suggest/address",
+    )
+    result = []
+    for suggestion in response.get("suggestions") or []:
+        data = suggestion.get("data") or {}
+        result.append(
+            {
+                "value": str(suggestion.get("value") or ""),
+                "unrestricted_value": str(
+                    suggestion.get("unrestricted_value") or suggestion.get("value") or ""
+                ),
+                "fias_id": str(data.get("fias_id") or ""),
+                "postal_code": str(data.get("postal_code") or ""),
+            }
+        )
+    cache.set(key, result, ADDRESS_CACHE_TTL)
+    return result
+
+
+def suggest_party_by_name(query) -> list[dict]:
+    """Поиск организаций и ИП по названию для ручного выбора из списка."""
+    normalized = " ".join(str(query or "").split())[:300]
+    if len(normalized) < 3:
+        return []
+    key = _cache_key("party-suggest", normalized.lower())
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    response = _request_dadata_endpoint(
+        _suggestions_url("suggest/party"),
+        {"query": normalized, "count": 8},
+        "suggest/party",
+    )
+    suggestions = response.get("suggestions") or []
+    suggestions.sort(key=_candidate_key)
+    result = []
+    for suggestion in suggestions[:8]:
+        data = suggestion.get("data") or {}
+        name = data.get("name") or {}
+        inn = str(data.get("inn") or "").strip()
+        if not inn:
+            continue
+        status = str(
+            (data.get("state") or {}).get("status") or data.get("status") or ""
+        ).strip()
+        address = data.get("address") or {}
+        result.append(
+            {
+                "value": str(suggestion.get("value") or ""),
+                "inn": inn,
+                "kpp": str(data.get("kpp") or ""),
+                "ogrn": str(data.get("ogrn") or data.get("ogrnip") or ""),
+                "kind": _party_type(data, name),
+                "status": status,
+                "status_label": STATUS_LABELS.get(status, status),
+                "address": str(
+                    address.get("unrestricted_value") or address.get("value") or ""
+                ),
+            }
+        )
+    cache.set(key, result, PARTY_SUGGEST_CACHE_TTL)
+    return result
+
+
+def normalize_bik(value) -> str:
+    return re.sub(r"\D", "", str(value or ""))
+
+
+def validate_bik(value) -> str:
+    bic = normalize_bik(value)
+    if len(bic) != 9:
+        raise DadataLookupError("БИК должен содержать 9 цифр.")
+    return bic
+
+
+def lookup_bank_by_bic(raw_bic) -> dict:
+    """Банк по точному БИК: название, корр. счёт и статус."""
+    bic = validate_bik(raw_bic)
+    key = _cache_key("bank", bic)
+    cached = cache.get(key)
+    if cached is not None:
+        return {**cached, "cached": True}
+    response = _request_dadata_endpoint(
+        _suggestions_url("findById/bank"),
+        {"query": bic},
+        f"findById/bank BIK {bic}",
+    )
+    suggestions = response.get("suggestions") or []
+    candidates = [
+        item for item in suggestions if str((item.get("data") or {}).get("bic") or "") == bic
+    ]
+    if not candidates:
+        raise DadataNotFound("Банк с таким БИК не найден. Проверьте номер.")
+    selected = sorted(candidates, key=_candidate_key)[0]
+    data = selected.get("data") or {}
+    bank_names = data.get("name") or {}
+    status = str((data.get("state") or {}).get("status") or "").strip()
+    result = {
+        "found": True,
+        "bik": bic,
+        "fields": {
+            "bank_name": str(
+                bank_names.get("short")
+                or bank_names.get("payment")
+                or selected.get("value")
+                or ""
+            )[:255],
+            "bik": bic,
+            "corr_account": str(data.get("correspondent_account") or "")[:20],
+        },
+        "status": status,
+        "status_label": STATUS_LABELS.get(status, status),
+        "message": (
+            "Банк найден. Проверьте название и корреспондентский счёт; "
+            "расчётный счёт заполните вручную."
+        ),
+        "cached": False,
+    }
+    cache.set(key, result, BANK_CACHE_TTL)
+    return result

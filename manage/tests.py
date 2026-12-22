@@ -1119,6 +1119,74 @@ class DadataEndpointTests(ManageBase):
             self.assertEqual(response.json()["code"], "manual_individual")
             request.assert_not_called()
 
+    def test_address_party_and_bank_lookup_endpoints(self):
+        with patch(
+            "manage.views.suggest_address",
+            return_value=[{
+                "value": "г Москва, ул Вавилова, д 19",
+                "unrestricted_value": "117312, г Москва, ул Вавилова, д 19",
+                "fias_id": "fias-1",
+                "postal_code": "117312",
+            }],
+        ) as address:
+            response = self.client.get(
+                reverse("manage:address_suggest"),
+                {"scope": "building", "q": "Москва Вавилова"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
+        self.assertEqual(response.json()["suggestions"][0]["fias_id"], "fias-1")
+        address.assert_called_once_with("Москва Вавилова")
+
+        with patch(
+            "manage.views.suggest_party_by_name",
+            return_value=[{
+                "value": "ООО «РОМАШКА»",
+                "inn": "7707083893",
+                "kind": "llc",
+                "status_label": "Действует",
+            }],
+        ) as party:
+            response = self.client.get(
+                reverse("manage:party_suggest"),
+                {"scope": "tenant", "q": "Ромашка"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["suggestions"][0]["inn"], "7707083893")
+        party.assert_called_once_with("Ромашка")
+
+        with patch(
+            "manage.views.lookup_bank_by_bic",
+            return_value={
+                "found": True,
+                "fields": {
+                    "bank_name": "ПАО Сбербанк",
+                    "bik": "044525225",
+                    "corr_account": "30101810400000000225",
+                },
+                "status_label": "Действует",
+                "message": "Банк найден.",
+                "cached": False,
+            },
+        ) as bank:
+            response = self.client.get(
+                reverse("manage:bank_lookup"),
+                {"scope": "tenant", "bik": "044525225"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["fields"]["corr_account"],
+            "30101810400000000225",
+        )
+        bank.assert_called_once_with("044525225")
+
+    def test_forms_load_dadata_js_for_address_bank_and_party(self):
+        response = self.client.get(reverse("manage:tenant_create"))
+        self.assertContains(response, "dadata-forms.js")
+        self.assertContains(response, "data-dadata-address-url")
+        self.assertContains(response, "data-dadata-bank-url")
+        self.assertContains(response, "id_corr_account")
+
 
 class ContractPanelTests(ManageBase):
     def setUp(self):

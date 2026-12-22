@@ -42,7 +42,7 @@ class TenantAdmin(admin.ModelAdmin):
             },
         ),
         ("Контакты", {"fields": ("phone", "email")}),
-        ("Банк", {"fields": ("bank_name", "bik", "account")}),
+        ("Банк", {"fields": ("bank_name", "bik", "corr_account", "account")}),
     )
 
     @admin.display(description="Закрывающие документы", boolean=True)

@@ -190,6 +190,10 @@ class Supplier(models.Model):
     kpp = models.CharField("КПП", max_length=9, blank=True)
     phone = models.CharField("Телефон", max_length=32, blank=True)
     email = models.EmailField("E-mail", blank=True)
+    bank_name = models.CharField("Банк", max_length=255, blank=True)
+    bik = models.CharField("БИК", max_length=9, blank=True)
+    corr_account = models.CharField("Корреспондентский счёт", max_length=20, blank=True)
+    account = models.CharField("Расчётный счёт", max_length=20, blank=True)
     note = models.TextField("Примечание", blank=True)
 
     class Meta:

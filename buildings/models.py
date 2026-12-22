@@ -24,6 +24,7 @@ class Landlord(models.Model):
     bank_name = models.CharField("Банк", max_length=255, blank=True)
     bik = models.CharField("БИК", max_length=9, blank=True)
     account = models.CharField("Расчётный счёт", max_length=20, blank=True)
+    corr_account = models.CharField("Корреспондентский счёт", max_length=20, blank=True)
     is_vat_payer = models.BooleanField("Плательщик НДС", default=False)
 
     class Meta:

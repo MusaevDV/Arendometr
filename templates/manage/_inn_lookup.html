@@ -19,11 +19,18 @@
       '<span>ИНН физлица — уточните:</span>' +
       '<label><input type="radio" name="inn_kind_choice" value="ip"> ИП</label>' +
       '<label><input type="radio" name="inn_kind_choice" value="individual"> Физлицо</label>' +
+    '</div>' +
+    '<div class="party-search">' +
+      '<label for="dadata-party-search">Или найти организацию по названию</label>' +
+      '<input type="text" id="dadata-party-search" placeholder="Например, Ромашка" autocomplete="off" data-party-search>' +
+      '<div class="dadata-suggest-list" data-party-list hidden></div>' +
     '</div>';
   field.appendChild(wrap);
   const button = wrap.querySelector("[data-inn-lookup]");
   const status = wrap.querySelector("[data-inn-status]");
   const choiceBox = wrap.querySelector("[data-inn-kind-choice]");
+  const partyInput = wrap.querySelector("[data-party-search]");
+  const partyList = wrap.querySelector("[data-party-list]");
   const radioButtons = Array.from(choiceBox.querySelectorAll("input[type=radio]"));
   const radioValue = function () {
     const checked = radioButtons.find(function (radio) { return radio.checked; });
@@ -37,7 +44,8 @@
     kind: "kind", name: "name", short_name: "short_name", inn: "inn",
     kpp: "kpp", ogrnip: "ogrnip", address: "address", phone: "phone",
     email: "email", passport: "passport", bank_name: "bank_name",
-    bik: "bik", account: "account", registration_date: "registration_date",
+    bik: "bik", corr_account: "corr_account", account: "account",
+    registration_date: "registration_date",
     director_name: "director_name", director_position: "director_position",
     okved: "okved", okved_name: "okved_name", tax_system: "tax_system",
     employee_count: "employee_count", website: "website"
@@ -175,6 +183,132 @@
     } finally {
       button.disabled = false;
     }
+  });
+
+  const partyUrl = "{% url 'manage:party_suggest' %}";
+  let partyTimer = null;
+  let partyController = null;
+  let partyRequestId = 0;
+  let partyItems = [];
+  let partyActive = -1;
+  const partyMemo = new Map();
+
+  function hideParty() {
+    partyList.hidden = true;
+    partyList.textContent = "";
+    partyItems = [];
+    partyActive = -1;
+  }
+
+  function chooseParty(item) {
+    innInput.value = item.inn || "";
+    innInput.dispatchEvent(new Event("input", {bubbles: true}));
+    if (item.kind === "ip" || item.kind === "individual") {
+      setRadio(item.kind);
+      setKind(item.kind);
+    } else {
+      setKind("llc");
+    }
+    partyInput.value = item.value || item.inn || "";
+    hideParty();
+    button.click();
+  }
+
+  function renderParty() {
+    partyList.textContent = "";
+    partyList.hidden = false;
+    if (!partyItems.length) {
+      const empty = document.createElement("div");
+      empty.className = "dadata-suggest-empty";
+      empty.textContent = "Организации не найдены";
+      partyList.appendChild(empty);
+      return;
+    }
+    partyItems.forEach(function (item, index) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "dadata-suggest-item" + (index === partyActive ? " active" : "");
+      const main = document.createElement("span");
+      main.className = "dadata-suggest-main";
+      main.textContent = item.value || item.inn;
+      const meta = document.createElement("span");
+      meta.className = "dadata-suggest-meta";
+      meta.textContent = "ИНН " + item.inn +
+        (item.kpp ? " · КПП " + item.kpp : "") +
+        (item.status_label ? " · " + item.status_label : "");
+      option.appendChild(main);
+      option.appendChild(meta);
+      option.addEventListener("mousedown", function (event) {
+        event.preventDefault();
+        chooseParty(item);
+      });
+      partyList.appendChild(option);
+    });
+  }
+
+  function loadParty(q) {
+    if (partyMemo.has(q)) {
+      partyItems = partyMemo.get(q);
+      partyActive = -1;
+      renderParty();
+      return;
+    }
+    if (partyController) partyController.abort();
+    partyController = new AbortController();
+    const localId = ++partyRequestId;
+    partyList.hidden = false;
+    partyList.textContent = "Ищу организацию…";
+    const url = partyUrl + "?q=" + encodeURIComponent(q) + "&scope=" + encodeURIComponent(scope);
+    fetch(url, {headers: {"Accept": "application/json"}, signal: partyController.signal})
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        if (localId !== partyRequestId) return;
+        if (!data.ok) {
+          partyList.textContent = data.error || "DaData не ответила.";
+          return;
+        }
+        partyItems = data.suggestions || [];
+        partyMemo.set(q, partyItems);
+        partyActive = -1;
+        renderParty();
+      })
+      .catch(function (error) {
+        if (error.name !== "AbortError" && localId === partyRequestId) {
+          partyList.textContent = "DaData недоступна. Попробуйте позже.";
+          partyList.hidden = false;
+        }
+      });
+  }
+
+  partyInput.addEventListener("input", function () {
+    if (partyTimer) window.clearTimeout(partyTimer);
+    if (partyController) partyController.abort();
+    const q = partyInput.value.trim();
+    if (q.length < 3) {
+      hideParty();
+      return;
+    }
+    partyTimer = window.setTimeout(function () { loadParty(q); }, 600);
+  });
+
+  partyInput.addEventListener("keydown", function (event) {
+    if (partyList.hidden || !partyItems.length) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      partyActive = event.key === "ArrowDown"
+        ? (partyActive + 1) % partyItems.length
+        : (partyActive - 1 + partyItems.length) % partyItems.length;
+      renderParty();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      chooseParty(partyItems[partyActive >= 0 ? partyActive : 0]);
+    } else if (event.key === "Escape") {
+      hideParty();
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    if (!wrap.contains(event.target)) hideParty();
   });
 
   updateByLength();
