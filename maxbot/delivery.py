@@ -63,8 +63,8 @@ def send_invoice_to_max(document, *, force: bool = False) -> tuple[bool, str]:
         return False, "Счёт уже отправлялся в MAX."
     if not getattr(settings, "MAX_BOT_TOKEN", ""):
         return False, "MAX-бот не настроен: задайте MAX_BOT_TOKEN в окружении."
-    if not document.file:
-        return False, "Файл счёта не сформирован."
+    if not document.pdf_file:
+        return False, "PDF счёта не сформирован — перегенерируйте документы."
 
     tenant = document.accrual.contract.tenant
     accounts = list(
@@ -77,9 +77,9 @@ def send_invoice_to_max(document, *, force: bool = False) -> tuple[bool, str]:
 
     subject, body = invoice_email_text(document)
     text = f"{subject}\n\n{body}"
-    file_name = f"{document.number.replace('/', '_')}.html"
+    file_name = f"{document.number.replace('/', '_')}.pdf"
     try:
-        path = document.file.path
+        path = document.pdf_file.path
     except (AttributeError, NotImplementedError):
         logger.exception("У счёта %s нет локального файла для MAX", document.pk)
         return False, "Не удалось получить файл счёта для MAX."

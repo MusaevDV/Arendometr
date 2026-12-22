@@ -191,6 +191,10 @@ class DocumentTests(BillingBase):
         self.assertEqual(kinds, {ClosingDocument.Kind.UPD, ClosingDocument.Kind.INVOICE})
         for document in documents:
             self.assertTrue(document.file)
+            self.assertTrue(document.pdf_file.name.endswith(".pdf"))
+            document.pdf_file.open("rb")
+            self.assertTrue(document.pdf_file.read().startswith(b"%PDF"))
+            document.pdf_file.close()
             self.assertEqual(document.total_amount, accrual.total_amount)
 
     def test_individual_gets_invoice_without_upd(self):
@@ -202,6 +206,7 @@ class DocumentTests(BillingBase):
         self.assertEqual(documents[0].kind, ClosingDocument.Kind.INVOICE)
         self.assertEqual(documents[0].accrual, accrual)
         self.assertTrue(documents[0].file)
+        self.assertTrue(documents[0].pdf_file)
 
     def test_facsimile_is_embedded_in_invoice(self):
         self.landlord.signature_image.save(
@@ -255,9 +260,9 @@ class DocumentTests(BillingBase):
         self.assertIn("Аренда", message.body)
         self.assertEqual(len(message.attachments), 1)
         filename, content, mimetype = message.attachments[0]
-        self.assertTrue(filename.endswith(".html"))
-        self.assertEqual(mimetype, "text/html")
-        self.assertIn("Счёт на оплату", content)
+        self.assertTrue(filename.endswith(".pdf"))
+        self.assertEqual(mimetype, "application/pdf")
+        self.assertTrue(content.startswith(b"%PDF"))
         invoice.refresh_from_db()
         self.assertIsNotNone(invoice.emailed_at)
         self.assertEqual(invoice.emailed_to, "tenant@example.com")

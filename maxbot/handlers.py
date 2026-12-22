@@ -221,8 +221,8 @@ async def _tenant_document(callback: MessageCallback, actor, payload: str) -> No
         )
         await _show(callback, "Документ не найден.", ui.back_menu())
         return
-    if not document.file:
-        await _show(callback, "Файл документа не сформирован.", ui.back_menu())
+    if not document.pdf_file:
+        await _show(callback, "PDF документа не сформирован.", ui.back_menu())
         return
     try:
         await callback.send_message(
@@ -232,8 +232,8 @@ async def _tenant_document(callback: MessageCallback, actor, payload: str) -> No
             ),
             media=[
                 FSInputFile.file(
-                    document.file.path,
-                    file_name=f"{document.number.replace('/', '_')}.html",
+                    document.pdf_file.path,
+                    file_name=f"{document.number.replace('/', '_')}.pdf",
                 )
             ],
             keyboard=ui.back_menu(),

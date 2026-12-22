@@ -93,6 +93,13 @@ def render_document(document: ClosingDocument) -> str:
     return render_to_string(template, context)
 
 
+def render_document_pdf(document: ClosingDocument, html: str | None = None) -> bytes:
+    """PDF из того же HTML-шаблона с встроенными подписью и печатью."""
+    from weasyprint import HTML
+
+    return HTML(string=html if html is not None else render_document(document)).write_pdf()
+
+
 def build_documents(accrual, *, force: bool = False) -> list[ClosingDocument]:
     """Создать счёт; УПД — только для ИП и юрлиц."""
     contract = accrual.contract
@@ -115,7 +122,7 @@ def build_documents(accrual, *, force: bool = False) -> list[ClosingDocument]:
                 "vat_amount": vat,
             },
         )
-        if created or force or not document.file:
+        if created or force or not document.file or not document.pdf_file:
             document.number = _number_for(kind, accrual)
             document.total_amount = total
             document.vat_amount = vat
@@ -123,6 +130,14 @@ def build_documents(accrual, *, force: bool = False) -> list[ClosingDocument]:
             filename = f"{document.number}.html"
             document.file.save(filename, ContentFile(html.encode("utf-8")), save=False)
             document.save()
+            try:
+                pdf = render_document_pdf(document, html)
+            except Exception:  # noqa: BLE001 - HTML остаётся, письмо не уйдёт без PDF
+                logger.exception("Не удалось сформировать PDF документа %s", document.pk)
+            else:
+                document.pdf_file.save(
+                    f"{document.number}.pdf", ContentFile(pdf), save=True
+                )
         documents.append(document)
     return documents
 
@@ -171,7 +186,7 @@ def invoice_email_text(document: ClosingDocument) -> tuple[str, str]:
             f"Итого к оплате: {_money(accrual.total_amount)} ₽.",
             f"Срок оплаты: {accrual.due_date:%d.%m.%Y}.",
             "",
-            "Счёт во вложении. Он также доступен в личном кабинете:",
+            "Счёт во вложении (PDF). Он также доступен в личном кабинете:",
             absolute_url(reverse("portal:document_view", args=[document.pk])),
         ]
     )
@@ -188,8 +203,8 @@ def send_invoice_email(document: ClosingDocument, *, force: bool = False) -> tup
         return False, "На email отправляется только счёт на оплату."
     if document.emailed_at and not force:
         return False, "Счёт уже отправлялся на email."
-    if not document.file:
-        return False, "Файл счёта не сформирован."
+    if not document.pdf_file:
+        return False, "PDF счёта не сформирован — перегенерируйте документы."
     recipients = invoice_recipients(document.accrual.contract.tenant)
     if not recipients:
         return (
@@ -198,15 +213,15 @@ def send_invoice_email(document: ClosingDocument, *, force: bool = False) -> tup
             "или в профиле пользователя.",
         )
     try:
-        document.file.open("rb")
-        content = document.file.read()
-        document.file.close()
+        document.pdf_file.open("rb")
+        content = document.pdf_file.read()
+        document.pdf_file.close()
     except Exception:  # noqa: BLE001
         logger.exception("Не удалось прочитать файл счёта %s", document.pk)
         return False, "Не удалось прочитать файл счёта."
 
     subject, body = invoice_email_text(document)
-    filename = f"{document.number.replace('/', '_')}.html"
+    filename = f"{document.number.replace('/', '_')}.pdf"
     sent_to: list[str] = []
     failed: list[str] = []
     for recipient in recipients:
@@ -217,7 +232,7 @@ def send_invoice_email(document: ClosingDocument, *, force: bool = False) -> tup
                 settings.DEFAULT_FROM_EMAIL,
                 [recipient],
             )
-            message.attach(filename, content.decode("utf-8"), "text/html")
+            message.attach(filename, content, "application/pdf")
             message.send(fail_silently=False)
         except Exception:  # noqa: BLE001 -_email failure returns status
             logger.exception("Не удалось отправить счёт %s на %s", document.number, recipient)

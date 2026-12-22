@@ -24,7 +24,7 @@
         <td>{{ document.accrual.period|date:"F Y" }}</td>
         <td class="num">{{ document.total_amount|money }} ₽</td>
         <td class="num">{{ document.vat_amount|money }} ₽</td>
-        <td><a class="btn btn-small" href="{% url 'portal:document_view' document.pk %}" target="_blank">Открыть</a></td>
+        <td><a class="btn btn-small" href="{% url 'portal:document_view' document.pk %}" target="_blank">Открыть PDF</a></td>
       </tr>
       {% endfor %}
     </tbody>

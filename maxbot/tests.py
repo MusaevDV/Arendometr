@@ -296,7 +296,7 @@ class MaxDeliveryTests(TestCase):
         args = send.await_args.args
         self.assertEqual(args[0], 123456)
         self.assertIn("Счёт на оплату", args[1])
-        self.assertTrue(args[3].endswith(".html"))
+        self.assertTrue(args[3].endswith(".pdf"))
         self.invoice.refresh_from_db()
         self.assertIsNotNone(self.invoice.max_sent_at)
         self.assertEqual(self.invoice.max_sent_to, "123456")

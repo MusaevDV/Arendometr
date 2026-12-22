@@ -681,6 +681,13 @@ def document_view(request, pk):
         ).select_related("accrual__contract"),
         pk=pk,
     )
+    if document.pdf_file:
+        return FileResponse(
+            document.pdf_file.open("rb"),
+            content_type="application/pdf",
+            as_attachment=False,
+            filename=document.pdf_filename,
+        )
     if not document.file:
         raise Http404("Файл документа не сформирован.")
     return FileResponse(

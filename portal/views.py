@@ -287,6 +287,13 @@ def document_view(request, pk):
     document = get_object_or_404(
         ClosingDocument.objects.filter(accrual__contract__tenant=_tenant(request)), pk=pk
     )
+    if document.pdf_file:
+        return FileResponse(
+            document.pdf_file.open("rb"),
+            content_type="application/pdf",
+            as_attachment=False,
+            filename=document.pdf_filename,
+        )
     if not document.file:
         raise Http404("Файл документа не сформирован.")
     return FileResponse(

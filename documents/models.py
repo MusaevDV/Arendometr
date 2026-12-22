@@ -18,6 +18,7 @@ class ClosingDocument(models.Model):
     total_amount = models.DecimalField("Сумма, ₽", max_digits=14, decimal_places=2, default=0)
     vat_amount = models.DecimalField("В том числе НДС, ₽", max_digits=14, decimal_places=2, default=0)
     file = models.FileField("Файл", upload_to="documents/%Y/%m/", blank=True)
+    pdf_file = models.FileField("PDF", upload_to="documents/%Y/%m/", blank=True)
     emailed_at = models.DateTimeField("Отправлен на email", null=True, blank=True)
     emailed_to = models.CharField("Адресаты email", max_length=500, blank=True)
     max_sent_at = models.DateTimeField("Отправлен в MAX", null=True, blank=True)
@@ -38,3 +39,7 @@ class ClosingDocument(models.Model):
     @property
     def filename(self) -> str:
         return f"{self.get_kind_display()}-{self.number}.html"
+
+    @property
+    def pdf_filename(self) -> str:
+        return f"{self.get_kind_display()}-{self.number}.pdf"

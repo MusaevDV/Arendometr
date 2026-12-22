@@ -184,6 +184,7 @@ class PortalTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("portal:document_view", args=[self.documents[0].pk]))
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
         self.client.force_login(self.other_user)
         response = self.client.get(reverse("portal:document_view", args=[self.documents[0].pk]))
         self.assertEqual(response.status_code, 404)

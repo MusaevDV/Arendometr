@@ -57,7 +57,7 @@
         </td>
         <td class="actions">
           {% if document.file %}
-            <a class="btn btn-small" href="{% url 'manage:document_view' document.pk %}" target="_blank" rel="noopener">Открыть</a>
+            <a class="btn btn-small" href="{% url 'manage:document_view' document.pk %}" target="_blank" rel="noopener">Открыть PDF</a>
           {% else %}—{% endif %}
           {% if document.kind == 'invoice' and document.file %}
           <form method="post" action="{% url 'manage:document_send_email' document.pk %}" class="action-form">
