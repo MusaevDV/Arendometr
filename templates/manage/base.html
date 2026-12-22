@@ -37,6 +37,7 @@
       <a href="{% url 'manage:documents' %}" class="{% if section == 'documents' %}active{% endif %}">{% icon "folder" %}Документы</a>
       <a href="{% url 'manage:reports' %}" class="{% if section == 'reports' %}active{% endif %}">{% icon "bar-chart" %}Отчёты</a>
       <div class="nav-group">Настройки</div>
+      <a href="{% url 'profile' %}" class="{% if section == 'profile' %}active{% endif %}">{% icon "user-check" %}Мой профиль</a>
       {% if owner_perms.organization %}<a href="{% url 'manage:landlords' %}" class="{% if section == 'landlords' %}active{% endif %}">{% icon "sliders" %}Реквизиты</a>{% endif %}
       {% if is_owner %}<a href="{% url 'manage:team' %}" class="{% if section == 'team' %}active{% endif %}">{% icon "user-check" %}Команда</a>{% endif %}
     </nav>
@@ -47,7 +48,7 @@
     </div>
 
     <div class="sidebar-user">
-      <div class="sidebar-user-name">{{ user.get_full_name|default:user.username }}</div>
+      <a class="sidebar-user-name" href="{% url 'profile' %}">{% icon "user-check" %}{{ user.display_name }}</a>
       <form method="post" action="{% url 'logout' %}">
         {% csrf_token %}
         <button class="sidebar-logout" type="submit">{% icon "log-out" %}Выйти</button>

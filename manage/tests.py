@@ -1596,6 +1596,7 @@ class TeamPanelTests(ManageBase):
             reverse("manage:team_create"),
             {
                 "last_name": "Иванов", "first_name": "Иван",
+                "patronymic": "Иванович", "phone": "+7 900 111-22-33",
                 "email": "Manager@Example.com", "role": "manager",
                 "permissions": ["properties", "metering"],
                 "buildings": [self.building.pk],
@@ -1609,6 +1610,8 @@ class TeamPanelTests(ManageBase):
         ).group(1)
         User = get_user_model()
         user = User.objects.get(username="manager@example.com")
+        self.assertEqual(user.display_name, "Иванов И.И.")
+        self.assertEqual(user.phone, "+7 900 111-22-33")
         membership = user.owner_membership
         self.assertEqual(membership.owner, self.landlord)
         self.assertEqual(membership.role, OwnerMembership.Role.MANAGER)

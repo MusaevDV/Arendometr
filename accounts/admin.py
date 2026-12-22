@@ -6,14 +6,19 @@ from .models import OwnerMembership, User
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    list_display = ("username", "get_full_name", "role", "phone", "is_active")
+    list_display = ("username", "display_name", "role", "phone", "email", "is_active")
     list_filter = ("role", "is_active", "is_staff")
-    search_fields = ("username", "first_name", "last_name", "email", "phone")
+    search_fields = (
+        "username", "last_name", "first_name", "patronymic", "email", "phone",
+    )
     fieldsets = BaseUserAdmin.fieldsets + (
-        ("Профиль", {"fields": ("role", "phone")}),
+        ("Профиль", {"fields": ("role", "phone", "patronymic")}),
     )
     add_fieldsets = BaseUserAdmin.add_fieldsets + (
-        ("Профиль", {"fields": ("role", "phone", "first_name", "last_name", "email")}),
+        (
+            "Профиль",
+            {"fields": ("role", "phone", "last_name", "first_name", "patronymic", "email")},
+        ),
     )
 
 

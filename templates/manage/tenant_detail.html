@@ -51,20 +51,21 @@
       <ul class="plain-list">
         {% for membership in memberships %}
         <li>
-          <strong>{{ membership.user.get_full_name|default:membership.user.username }}</strong>
+          <strong>{{ membership.user.display_name }}</strong>
           — {{ membership.get_role_display }}
           {% if membership.is_primary %}<span class="badge badge-active">основной контакт</span>{% endif %}
           <div class="muted small">
             {{ membership.user.email }} · логин {{ membership.user.username }}
             {% if membership.position %} · {{ membership.position }}{% endif %}
-            {% if membership.phone %} · {{ membership.phone }}{% endif %}
+            {% if membership.phone or membership.user.phone %} · {{ membership.phone|default:membership.user.phone }}{% endif %}
           </div>
         </li>
         {% endfor %}
       </ul>
       {% if account %}<p class="field-help">MAX привязан к основной учётной записи.</p>{% endif %}
-    {% elif has_user %}
+      {% elif has_user %}
       <dl class="facts facts-vertical">
+        <div><dt>Пользователь</dt><dd>{{ tenant.user.display_name }}</dd></div>
         <div><dt>Логин</dt><dd>{{ tenant.user.username }}</dd></div>
         <div><dt>Роль</dt><dd>{{ tenant.user.get_role_display }}</dd></div>
         <div>

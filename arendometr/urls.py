@@ -6,6 +6,8 @@ from django.http import JsonResponse
 from django.urls import include, path, re_path
 from django.views.static import serve
 
+from accounts import views as accounts_views
+
 admin.site.site_header = "Арендометр — управление арендой"
 admin.site.site_title = "Арендометр"
 admin.site.index_title = "Панель арендодателя"
@@ -29,6 +31,7 @@ urlpatterns = [
         name="login",
     ),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
+    path("profile/", accounts_views.profile, name="profile"),
     path("manage/", include("manage.urls")),
     path("", include("portal.urls")),
 ]

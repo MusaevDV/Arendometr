@@ -20,8 +20,8 @@
       {% for membership in memberships %}
       <tr>
         <td>
-          <strong>{{ membership.user.get_full_name|default:membership.user.username }}</strong>
-          <div class="muted small">{{ membership.user.email }} · логин {{ membership.user.username }}</div>
+          <strong>{{ membership.user.display_name }}</strong>
+          <div class="muted small">{{ membership.user.email }}{% if membership.user.phone %} · {{ membership.user.phone }}{% endif %} · логин {{ membership.user.username }}</div>
           {% if membership.user_id == user.id %}<span class="badge badge-active">это вы</span>{% endif %}
         </td>
         <td>{{ membership.get_role_display }}</td>

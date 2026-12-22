@@ -30,8 +30,8 @@
         <td class="num">{{ row.contracts_count }}</td>
         <td>
           {% if row.tenant.user %}
-            {{ row.tenant.user.username }}
-            <div class="muted small">{% if row.tenant.user.has_usable_password %}пароль установлен{% else %}вход через MAX{% endif %}</div>
+            {{ row.tenant.user.display_name }}
+            <div class="muted small">{{ row.tenant.user.email }} · логин {{ row.tenant.user.username }} · {% if row.tenant.user.has_usable_password %}пароль установлен{% else %}вход через MAX{% endif %}</div>
           {% else %}
             <span class="badge badge-inactive">нет</span>
           {% endif %}

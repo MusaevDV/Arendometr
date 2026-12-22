@@ -20,6 +20,7 @@ class User(AbstractUser):
     role = models.CharField(
         "Роль", max_length=20, choices=Role.choices, default=Role.LANDLORD
     )
+    patronymic = models.CharField("Отчество", max_length=150, blank=True)
     phone = models.CharField("Телефон", max_length=32, blank=True)
 
     class Meta:
@@ -27,7 +28,29 @@ class User(AbstractUser):
         verbose_name_plural = "Пользователи"
 
     def __str__(self) -> str:
-        return self.get_full_name() or self.username
+        return self.display_name
+
+    def get_full_name(self) -> str:
+        """ФИО в русском порядке: фамилия, имя, отчество."""
+        parts = [
+            (self.last_name or "").strip(),
+            (self.first_name or "").strip(),
+            (self.patronymic or "").strip(),
+        ]
+        return " ".join(part for part in parts if part) or self.username
+
+    @property
+    def display_name(self) -> str:
+        """Короткое имя для интерфейса: Фамилия И.О."""
+        last_name = (self.last_name or "").strip()
+        initials = "".join(
+            f"{part[0].upper()}."
+            for part in ((self.first_name or "").strip(), (self.patronymic or "").strip())
+            if part
+        )
+        if last_name and initials:
+            return f"{last_name} {initials}"
+        return self.get_full_name()
 
     @property
     def is_tenant(self) -> bool:

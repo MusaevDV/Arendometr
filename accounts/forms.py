@@ -6,7 +6,7 @@ from django.utils.crypto import get_random_string
 
 from buildings.models import Building
 
-from .models import OwnerMembership
+from .models import OwnerMembership, User
 from .permissions import PERMISSION_CHOICES, ROLE_DEFAULT_PERMISSIONS
 
 
@@ -14,6 +14,46 @@ def _owner_buildings(owner):
     if owner is None:
         return Building.objects.none()
     return Building.objects.filter(landlord=owner).order_by("name")
+
+
+class ProfileForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ("last_name", "first_name", "patronymic", "phone", "email")
+        labels = {
+            "last_name": "Фамилия",
+            "first_name": "Имя",
+            "patronymic": "Отчество",
+            "phone": "Телефон",
+            "email": "Email",
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._old_email = (self.instance.email or "").strip().lower()
+
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip().lower()
+        if not email:
+            return ""
+        users = User.objects.exclude(pk=self.instance.pk)
+        if users.filter(email__iexact=email).exists() or users.filter(
+            username__iexact=email
+        ).exists():
+            raise forms.ValidationError("Пользователь с таким email уже существует.")
+        return email
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        if commit:
+            if (
+                user.email
+                and self._old_email
+                and user.username.lower() == self._old_email
+            ):
+                user.username = user.email
+            user.save()
+        return user
 
 
 class OwnerMembershipForm(forms.ModelForm):
@@ -81,6 +121,8 @@ class OwnerMembershipForm(forms.ModelForm):
 class TeamCreateForm(forms.Form):
     last_name = forms.CharField(label="Фамилия", max_length=150, required=False)
     first_name = forms.CharField(label="Имя", max_length=150, required=False)
+    patronymic = forms.CharField(label="Отчество", max_length=150, required=False)
+    phone = forms.CharField(label="Телефон", max_length=32, required=False)
     email = forms.EmailField(
         label="Email (логин)",
         max_length=150,
@@ -143,6 +185,8 @@ class TeamCreateForm(forms.Form):
             email=email,
             first_name=self.cleaned_data.get("first_name", ""),
             last_name=self.cleaned_data.get("last_name", ""),
+            patronymic=self.cleaned_data.get("patronymic", ""),
+            phone=self.cleaned_data.get("phone", ""),
             role=User.Role.LANDLORD,
         )
         user.set_password(password)

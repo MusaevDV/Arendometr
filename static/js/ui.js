@@ -32,11 +32,13 @@
     documents: "folder",
     reports: "bar-chart",
     landlords: "sliders",
-    team: "user-check"
+    team: "user-check",
+    profile: "user-check"
   };
 
   function iconFromPath(path) {
     if (path === "/" || path === "" || path === "/manage/") return "home";
+    if (path === "/profile/") return "user-check";
     const manageSections = [
       ["/manage/buildings/", "building"],
       ["/manage/premises/", "layout"],

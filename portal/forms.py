@@ -124,6 +124,7 @@ class TenantMembershipForm(forms.ModelForm):
 class TenantTeamCreateForm(forms.Form):
     last_name = forms.CharField(label="Фамилия", max_length=150, required=False)
     first_name = forms.CharField(label="Имя", max_length=150, required=False)
+    patronymic = forms.CharField(label="Отчество", max_length=150, required=False)
     email = forms.EmailField(
         label="Email (логин)",
         max_length=150,
@@ -163,6 +164,8 @@ class TenantTeamCreateForm(forms.Form):
             email=email,
             first_name=self.cleaned_data.get("first_name", ""),
             last_name=self.cleaned_data.get("last_name", ""),
+            patronymic=self.cleaned_data.get("patronymic", ""),
+            phone=self.cleaned_data.get("phone", ""),
             role=User.Role.TENANT,
         )
         user.set_password(password)

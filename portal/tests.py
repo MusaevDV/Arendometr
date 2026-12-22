@@ -205,6 +205,7 @@ class PortalTests(TestCase):
             reverse("portal:team_create"),
             {
                 "last_name": "Иванова", "first_name": "Анна",
+                "patronymic": "Александровна",
                 "email": "Accountant@Example.com", "role": "accountant",
                 "position": "Главный бухгалтер", "phone": "+7 900 000-00-00",
                 "is_primary": "",
@@ -219,6 +220,8 @@ class PortalTests(TestCase):
         User = get_user_model()
         staff = User.objects.get(username="accountant@example.com")
         self.assertEqual(staff.role, User.Role.TENANT)
+        self.assertEqual(staff.display_name, "Иванова А.А.")
+        self.assertEqual(staff.phone, "+7 900 000-00-00")
         membership = staff.tenant_membership
         self.assertEqual(membership.tenant, self.tenant)
         self.assertEqual(membership.role, TenantMembership.Role.ACCOUNTANT)

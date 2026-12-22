@@ -21,9 +21,10 @@
         <a href="{% url 'portal:max_link' %}">{% icon "message-circle" %}MAX-бот</a>
         <a href="{% url 'portal:notifications' %}">{% icon "bell" %}Уведомления{% if portal_unread_notifications %} ({{ portal_unread_notifications }}){% endif %}</a>
         {% if portal_can_manage_team %}<a href="{% url 'portal:team' %}">{% icon "users" %}Команда</a>{% endif %}
+        <a href="{% url 'profile' %}">{% icon "user-check" %}Профиль</a>
       </nav>
       <div class="userbox">
-        <span class="user-name">{{ portal_tenant.display_name }}</span>
+        <a class="user-name" href="{% url 'profile' %}">{% icon "user-check" %}{{ user.display_name }}</a>
         <form method="post" action="{% url 'logout' %}">
           {% csrf_token %}
           <button class="btn btn-ghost" type="submit">Выйти</button>

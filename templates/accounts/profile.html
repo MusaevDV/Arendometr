@@ -1,0 +1,51 @@
+{% extends base_template %}
+{% block title %}Профиль — Арендометр{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    {% if back_url %}<a class="link muted back-link" href="{% url back_url %}">← Назад</a>{% endif %}
+    <h1>Профиль</h1>
+    <p class="muted">Как вы отображаетесь в интерфейсе и как с вами связаться</p>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <h2 class="card-title">Личные данные</h2>
+    <form method="post" class="form">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="alert alert-error">{{ form.non_field_errors }}</div>
+      {% endif %}
+      <div class="form-grid">
+        {% for field in form %}
+          {% include "manage/_field.html" %}
+        {% endfor %}
+      </div>
+      <p class="field-help">
+        В интерфейсе вы будете отображаться как <strong>{{ user.display_name }}</strong>
+        — фамилия и инициалы имени и отчества. Email также виден в карточке профиля.
+      </p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Сохранить</button>
+        {% if back_url %}<a class="btn" href="{% url back_url %}">Отмена</a>{% endif %}
+      </div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Учётная запись</h2>
+    <dl class="facts facts-vertical">
+      <div><dt>Логин для входа</dt><dd>{{ user.username }}</dd></div>
+      {% if role_label %}<div><dt>Роль</dt><dd>{{ role_label }}</dd></div>{% endif %}
+      <div><dt>ФИО</dt><dd>{{ user.get_full_name }}</dd></div>
+      {% if user.phone %}<div><dt>Телефон</dt><dd>{{ user.phone }}</dd></div>{% endif %}
+      <div><dt>Email</dt><dd>{{ user.email|default:"—" }}</dd></div>
+    </dl>
+    <p class="field-help">
+      Логин при желании изменится вместе с email, если раньше совпадал с ним.
+      Пароль можно запросить у руководителя или владельца кабинета.
+    </p>
+  </section>
+</div>
+{% endblock %}
