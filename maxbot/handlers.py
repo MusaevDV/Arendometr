@@ -6,7 +6,7 @@ from django.utils import timezone
 from maxo import Router
 from maxo.routing.filters import CommandStart
 from maxo.types import BotStarted, MessageCallback, MessageCreated
-from maxo.utils.upload_media import FSInputFile
+from maxo.utils.upload_media import BufferedInputFile, FSInputFile
 
 from notifications.services import (
     notify_payment_confirmed,
@@ -14,7 +14,7 @@ from notifications.services import (
     notify_payment_request_created,
 )
 
-from . import services, ui
+from . import report_images, services, ui
 
 log = logging.getLogger(__name__)
 router = Router()
@@ -431,17 +431,25 @@ async def _reading_cancel(callback: MessageCallback, actor) -> None:
 async def _tenant_accruals_12(callback: MessageCallback, actor) -> None:
     start, end = services.statement_window()
     accruals = await services.tenant_accruals_12(actor.user)
-    await _show(callback, ui.accruals_table_12(accruals, start, end), ui.back_menu())
+    await _send_report_image(
+        callback,
+        report_images.accruals_report_image(accruals, start, end),
+        "accruals-12m.png",
+        "Начисления за 12 месяцев.",
+        ui.accruals_table_12(accruals, start, end),
+    )
 
 
 async def _tenant_payments_12(callback: MessageCallback, actor) -> None:
     start, end = services.statement_window()
     payments = await services.tenant_payments_12(actor.user)
     pending = await services.tenant_pending_payment_requests(actor.user)
-    await _show(
+    await _send_report_image(
         callback,
+        report_images.payments_report_image(payments, start, end, pending),
+        "payments-12m.png",
+        "Оплаты за 12 месяцев.",
         ui.payments_table_12(payments, start, end, pending),
-        ui.back_menu(),
     )
 
 
@@ -477,7 +485,27 @@ async def _show_tenant_reconciliation(
     if reconciliation is None:
         await _show(callback, "Договор не найден.", ui.back_menu())
         return
-    await _show(callback, ui.reconciliation_text(reconciliation), ui.back_menu())
+    await _send_report_image(
+        callback,
+        report_images.reconciliation_report_image(reconciliation),
+        "reconciliation-12m.png",
+        f"Акт сверки по договору № {reconciliation.contract.number}.",
+        ui.reconciliation_text(reconciliation),
+    )
+
+
+async def _send_report_image(
+    callback: MessageCallback, image: bytes, filename: str, caption: str, fallback: str
+) -> None:
+    try:
+        await callback.send_message(
+            text=caption,
+            media=[BufferedInputFile.image(image, filename)],
+            keyboard=ui.back_menu(),
+        )
+    except Exception:
+        log.exception("Не удалось отправить картинку отчёта %s", filename)
+        await _show(callback, fallback, ui.back_menu())
 
 
 async def _tenant_payment_start(callback: MessageCallback, actor) -> None:

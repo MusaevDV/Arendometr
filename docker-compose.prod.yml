@@ -114,6 +114,8 @@ services:
     env_file:
       - .env
     environment: *app-environment
+    volumes:
+      - media:/app/media
     command: ["python", "manage.py", "run_max_bot"]
     depends_on:
       web:

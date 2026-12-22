@@ -459,6 +459,32 @@ class MaxStatementTests(TestCase):
         self.assertEqual(len(result.rows), 12)
         self.assertEqual(result.rows[1].paid, Decimal("1500.00"))
 
+    def test_report_images_are_valid_png(self):
+        from io import BytesIO
+
+        from PIL import Image
+
+        from maxbot import report_images
+
+        with patch(
+            "maxbot.services.statement_window",
+            return_value=(date(2026, 1, 1), date(2026, 12, 1)),
+        ):
+            accruals = async_to_sync(services.tenant_accruals_12)(self.user)
+            reconciliation = async_to_sync(services.tenant_reconciliation)(
+                self.user, self.contract.pk
+            )
+        for image_bytes in (
+            report_images.accruals_report_image(
+                accruals, date(2026, 1, 1), date(2026, 12, 1)
+            ),
+            report_images.payments_report_image([], date(2026, 1, 1), date(2026, 12, 1)),
+            report_images.reconciliation_report_image(reconciliation),
+        ):
+            image = Image.open(BytesIO(image_bytes))
+            self.assertEqual(image.format, "PNG")
+            self.assertGreaterEqual(image.width, 1000)
+
     def test_tenant_request_and_owner_confirmation_uses_report_date(self):
         from billing.models import Payment
 
