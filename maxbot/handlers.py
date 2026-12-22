@@ -12,6 +12,7 @@ from notifications.services import (
     notify_payment_confirmed,
     notify_payment_rejected,
     notify_payment_request_created,
+    notify_supplier_readings_submitted,
 )
 
 from . import report_images, services, ui
@@ -141,6 +142,10 @@ async def on_button(callback: MessageCallback) -> None:
             await _owner_payment_confirm(callback, actor, payload)
         elif payload.startswith("landlord:pay:reject:"):
             await _owner_payment_reject(callback, actor, payload)
+        elif payload == "landlord:readings":
+            await _owner_supplier_readings(callback, actor)
+        elif payload.startswith("landlord:supplier:submit:"):
+            await _owner_supplier_submit(callback, actor, payload)
         elif payload.startswith("reading:pick:"):
             await _reading_pick(callback, actor, payload)
         elif payload == "reading:save":
@@ -667,3 +672,44 @@ async def _owner_payment_reject(
         return
     await sync_to_async(notify_payment_rejected)(payment_request)
     await _owner_payment_requests(callback, actor, "Заявка отклонена.")
+
+
+async def _owner_supplier_readings(callback: MessageCallback, actor) -> None:
+    rows = await services.owner_supplier_reading_status(actor.user)
+    await _show(
+        callback,
+        ui.supplier_readings_status_text(rows, timezone.localdate()),
+        ui.back_menu(),
+    )
+
+
+async def _owner_supplier_submit(
+    callback: MessageCallback, actor, payload: str
+) -> None:
+    try:
+        _, building_raw, month_raw = payload.rsplit(":", 2)
+        building_id = int(building_raw)
+        period = date.fromisoformat(f"{month_raw}-01")
+    except (IndexError, ValueError):
+        await _show(callback, "Ссылка на задачу устарела.", ui.back_menu())
+        return
+    try:
+        submission, changed = await services.owner_submit_supplier_readings(
+            actor.user, building_id, period
+        )
+    except services.SupplierReadingError as exc:
+        await _show(callback, str(exc), ui.back_menu())
+        return
+    if changed:
+        await sync_to_async(notify_supplier_readings_submitted)(submission)
+        text = (
+            f"Отмечено: показания поставщикам за {submission.period:%m.%Y} "
+            f"по зданию «{submission.building.name}» переданы.\n\n"
+            "Собственник получил уведомление."
+        )
+    else:
+        text = (
+            f"Показания поставщикам за {submission.period:%m.%Y} "
+            f"по зданию «{submission.building.name}» уже отмечены."
+        )
+    await _show(callback, text, ui.back_menu())

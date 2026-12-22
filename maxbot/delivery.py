@@ -35,6 +35,35 @@ def send_text_to_user(user, text: str) -> bool:
     return True
 
 
+async def _send_keyboard_async(max_user_id: int, text: str, keyboard) -> None:
+    bot = Bot(settings.MAX_BOT_TOKEN)
+    async with bot.context():
+        attachments = await AttachmentsFacade(bot).build_attachments(
+            base=[],
+            keyboard=keyboard,
+        )
+        await bot.send_message(
+            user_id=max_user_id,
+            text=text[:4000],
+            attachments=attachments,
+        )
+
+
+def send_text_with_keyboard_to_user(user, text: str, keyboard) -> bool:
+    """Отправить сообщение с inline-кнопками в MAX."""
+    if not getattr(settings, "MAX_BOT_TOKEN", ""):
+        return False
+    account = MaxAccount.objects.filter(user=user).first()
+    if account is None:
+        return False
+    try:
+        async_to_sync(_send_keyboard_async)(account.max_user_id, text, keyboard)
+    except Exception:  # noqa: BLE001
+        logger.exception("Не удалось отправить кнопочное сообщение в MAX user=%s", user.pk)
+        return False
+    return True
+
+
 async def _send_document_async(
     max_user_id: int, text: str, path, file_name: str
 ) -> None:

@@ -33,6 +33,28 @@
   <div class="alert alert-info">Только просмотр: у вас нет права вносить показания.</div>
 {% endif %}
 
+<section class="card" style="margin-bottom:16px">
+  <h2 class="card-title">Передача показаний поставщикам энергоносителей — {{ period|date:"F Y" }}</h2>
+  <p class="muted small">Управляющий зданием отмечает передачу в MAX-боте; статус сразу появляется здесь.</p>
+  {% if supplier_status_rows %}
+    <ul class="plain-list">
+      {% for row in supplier_status_rows %}
+      <li>
+        <strong>{{ row.building.name }}</strong>
+        {% if row.submission and row.submission.submitted_at %}
+          <span class="badge badge-active">показания переданы поставщикам энергоносителей</span>
+          <span class="muted small">{{ row.submission.submitted_at|date:"d.m.Y H:i" }}{% if row.submission.submitted_by %} · {{ row.submission.submitted_by.display_name }}{% endif %}</span>
+        {% else %}
+          <span class="badge badge-pending">не переданы</span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Нет зданий с активными услугами электроэнергии или газа.</p>
+  {% endif %}
+</section>
+
 <form method="post">
   {% csrf_token %}
   <input type="hidden" name="period" value="{{ period|date:'Y-m' }}">

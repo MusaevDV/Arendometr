@@ -72,7 +72,11 @@ from metering.models import (
     UtilityService,
     UtilityTariff,
 )
-from metering.services import building_consumption
+from metering.services import (
+    building_consumption,
+    supplier_reading_buildings,
+    supplier_submission_map,
+)
 from notifications.services import (
     absolute_url,
     notify_accrual_issued,
@@ -429,6 +433,16 @@ def readings(request):
         {"meter": meter, "state": _reading_state(BuildingMeterReading, meter, period)}
         for meter in building_meters
     ]
+    supplier_buildings = list(
+        supplier_reading_buildings(request.building_ids).order_by("name")
+    )
+    supplier_submissions = supplier_submission_map(
+        period, [building.pk for building in supplier_buildings]
+    )
+    supplier_status_rows = [
+        {"building": building, "submission": supplier_submissions.get(building.pk)}
+        for building in supplier_buildings
+    ]
 
     context = {
         "section": "readings",
@@ -437,6 +451,7 @@ def readings(request):
         "kinds": UtilityService.Kind.choices,
         "individual_rows": individual_rows,
         "building_rows": building_rows,
+        "supplier_status_rows": supplier_status_rows,
     }
     return render(request, "manage/readings.html", context)
 

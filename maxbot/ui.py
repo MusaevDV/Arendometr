@@ -391,6 +391,42 @@ def owner_payment_requests_menu(requests):
     return kb.build()
 
 
+def supplier_reminder_text(building, period) -> str:
+    return (
+        "Напоминание: передайте показания поставщикам\n\n"
+        f"{building.name}\n"
+        f"Электроэнергия и газ · {period:%m.%Y}\n\n"
+        "После передачи нажмите кнопку «Показания переданы»."
+    )
+
+
+def supplier_reminder_menu(building, period):
+    kb = KeyboardBuilder()
+    kb.add_callback(
+        text="✅ Показания переданы",
+        payload=f"landlord:supplier:submit:{building.pk}:{period:%Y-%m}",
+    )
+    kb.adjust(1)
+    return kb.build()
+
+
+def supplier_readings_status_text(rows, period) -> str:
+    lines = [f"Показания поставщикам энергоносителей — {period:%m.%Y}", ""]
+    if not rows:
+        lines.append("Нет зданий с активными услугами электроэнергии или газа.")
+        return "\n".join(lines)
+    for row in rows:
+        if row.submitted:
+            who = row.submitted_by.get_full_name() if row.submitted_by else "—"
+            lines.append(
+                f"✅ {row.building.name}: переданы "
+                f"{row.submitted_at:%d.%m.%Y} · {who}"
+            )
+        else:
+            lines.append(f"⏳ {row.building.name}: не переданы")
+    return "\n".join(lines)
+
+
 def num(value) -> str:
     text = f"{value:.3f}".rstrip("0").rstrip(".")
     return text or "0"

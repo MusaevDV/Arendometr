@@ -24,7 +24,7 @@ from contracts.models import Contract, Tenant, TenantMembership
 from documents.models import ClosingDocument
 from equipment.models import ContractEquipment
 from metering.models import Meter, MeterReading
-from metering.services import previous_value
+from metering.services import SupplierReadingError, previous_value
 
 from .models import MaxAccount, MaxLinkToken, MaxState
 
@@ -450,6 +450,56 @@ def owner_confirm_payment_request(user: User, request_id: int) -> PaymentRequest
 @sync_to_async
 def owner_reject_payment_request(user: User, request_id: int) -> PaymentRequest:
     return reject_payment_request_core(request_id, user)
+
+
+@dataclass(frozen=True)
+class SupplierReadingStatus:
+    building: object
+    submission: object | None
+
+    @property
+    def submitted(self) -> bool:
+        return bool(self.submission and self.submission.submitted_at)
+
+    @property
+    def submitted_at(self):
+        return self.submission.submitted_at if self.submission else None
+
+    @property
+    def submitted_by(self):
+        return self.submission.submitted_by if self.submission else None
+
+
+@sync_to_async
+def owner_supplier_reading_status(user: User, period: date | None = None):
+    from metering.services import supplier_reading_buildings, supplier_submission_map
+
+    membership = getattr(user, "owner_membership", None)
+    if membership is None:
+        return []
+    period = (period or timezone.localdate()).replace(day=1)
+    buildings = list(accessible_buildings(membership).order_by("name"))
+    relevant = {
+        row.pk
+        for row in supplier_reading_buildings([building.pk for building in buildings])
+    }
+    submissions = supplier_submission_map(period, relevant)
+    return [
+        SupplierReadingStatus(building, submissions.get(building.pk))
+        for building in buildings
+        if building.pk in relevant
+    ]
+
+
+@sync_to_async
+def owner_submit_supplier_readings(user: User, building_id: int, period: date):
+    from buildings.models import Building
+    from metering.services import mark_supplier_readings_submitted
+
+    building = Building.objects.filter(pk=building_id).first()
+    if building is None:
+        raise SupplierReadingError("Здание не найдено.")
+    return mark_supplier_readings_submitted(building, period, user)
 
 
 STATE_READING_VALUE = "reading:awaiting_value"

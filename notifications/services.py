@@ -252,6 +252,97 @@ def _money(value) -> str:
     return f"{value:,.2f}".replace(",", " ").replace(".", ",")
 
 
+def _supplier_managers_for_building(building):
+    from accounts.models import OwnerMembership
+
+    memberships = (
+        OwnerMembership.objects.filter(
+            owner_id=building.landlord_id, user__is_active=True
+        )
+        .select_related("user")
+        .prefetch_related("buildings")
+    )
+    for membership in memberships:
+        if membership.is_owner or not membership.has_permission("metering"):
+            continue
+        if any(item.pk == building.pk for item in membership.buildings.all()):
+            yield membership.user
+
+
+def send_supplier_reading_reminders(today=None) -> int:
+    """С 25-го числа напомнить управляющим передать показания поставщикам.
+
+    Отправляется один раз за месяц и только если в MAX доставлено хотя бы
+    одно сообщение. До 25-го числа функция ничего не делает.
+    """
+    from maxbot import ui
+    from maxbot.delivery import send_text_with_keyboard_to_user
+    from metering.models import SupplierReadingSubmission
+    from metering.services import supplier_reading_buildings
+
+    today = today or timezone.localdate()
+    if today.day < 25:
+        return 0
+    period = today.replace(day=1)
+    sent = 0
+    for building in supplier_reading_buildings():
+        submission = SupplierReadingSubmission.objects.filter(
+            building=building, period=period
+        ).first()
+        if submission is not None and (
+            submission.submitted_at or submission.reminder_sent_at
+        ):
+            continue
+        text = ui.supplier_reminder_text(building, period)
+        keyboard = ui.supplier_reminder_menu(building, period)
+        delivered = 0
+        for user in _supplier_managers_for_building(building):
+            if send_text_with_keyboard_to_user(user, text, keyboard):
+                delivered += 1
+        if not delivered:
+            continue
+        if submission is None:
+            submission = SupplierReadingSubmission.objects.create(
+                building=building, period=period
+            )
+        submission.reminder_sent_at = timezone.now()
+        submission.save(update_fields=["reminder_sent_at"])
+        sent += delivered
+    return sent
+
+
+def notify_supplier_readings_submitted(submission) -> int:
+    """Сообщить собственникам, что управляющий передал показания поставщикам."""
+    from accounts.models import OwnerMembership
+    from maxbot.delivery import send_text_to_user
+
+    building = submission.building
+    url = absolute_url(
+        reverse("manage:readings") + f"?period={submission.period:%Y-%m}"
+    )
+    text = "\n".join(
+        [
+            "Показания поставщикам энергоносителей переданы",
+            "",
+            f"{building.name}, {submission.period:%m.%Y}.",
+            f"Отметил: {submission.submitted_by.get_full_name() if submission.submitted_by else '—'}.",
+            f"Открыть показания: {url}",
+        ]
+    )
+    sent = 0
+    for membership in (
+        OwnerMembership.objects.filter(
+            owner_id=building.landlord_id,
+            role=OwnerMembership.Role.OWNER,
+            user__is_active=True,
+        )
+        .select_related("user")
+    ):
+        if send_text_to_user(membership.user, text):
+            sent += 1
+    return sent
+
+
 def send_reminders(today=None):
     """Создать напоминания о показаниях и просроченной оплате.
 
@@ -317,4 +408,5 @@ def send_reminders(today=None):
                 key=f"payment-reminder:{contract.pk}:{period:%Y-%m}",
             )
         )
+    send_supplier_reading_reminders(today)
     return created

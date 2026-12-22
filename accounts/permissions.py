@@ -6,7 +6,7 @@
 
 PERMISSION_CHOICES = (
     ("properties", "Здания и помещения"),
-    ("metering", "Услуги, счётчики, показания и ручные суммы по зданию"),
+    ("metering", "Услуги, счётчики, показания и передача поставщикам"),
     ("equipment", "Оборудование"),
     ("tenants", "Арендаторы"),
     ("contracts", "Договоры"),
@@ -19,6 +19,7 @@ ALL_PERMISSIONS = frozenset(PERMISSION_CODES)
 
 ROLE_DEFAULT_PERMISSIONS = {
     "owner": ALL_PERMISSIONS,
+    "building_manager": frozenset({"metering"}),
     "manager": frozenset(
         {"properties", "metering", "equipment", "tenants", "contracts", "finance"}
     ),

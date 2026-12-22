@@ -510,3 +510,105 @@ class MaxStatementTests(TestCase):
         self.assertEqual(services.parse_payment_amount("50 000,50"), Decimal("50000.50"))
         with self.assertRaises(services.PaymentRequestError):
             services.parse_payment_amount("0")
+
+
+@override_settings(MAX_BOT_TOKEN="test-token")
+class SupplierReadingReminderTests(TestCase):
+    def setUp(self):
+        from accounts.models import OwnerMembership
+        from buildings.models import Building, Landlord
+        from metering.models import UtilityService
+        from maxbot.models import MaxAccount
+
+        self.owner = Landlord.objects.create(kind=Landlord.Kind.IP, name="Владелец")
+        self.owner_user = User.objects.create_user(
+            "supplier_owner", password="x", role=User.Role.LANDLORD
+        )
+        OwnerMembership.objects.create(
+            user=self.owner_user, owner=self.owner, role=OwnerMembership.Role.OWNER
+        )
+        self.manager = User.objects.create_user(
+            "building_manager", password="x", role=User.Role.LANDLORD
+        )
+        self.membership = OwnerMembership.objects.create(
+            user=self.manager,
+            owner=self.owner,
+            role=OwnerMembership.Role.BUILDING_MANAGER,
+        )
+        self.building = Building.objects.create(
+            landlord=self.owner, name="БЦ", address="Москва", total_area=Decimal("1000")
+        )
+        self.membership.buildings.set([self.building])
+        UtilityService.objects.create(
+            building=self.building,
+            kind=UtilityService.Kind.ELECTRICITY,
+            name="Электроэнергия",
+            unit="кВт·ч",
+        )
+        MaxAccount.objects.create(user=self.manager, max_user_id=555001)
+
+    def test_building_manager_defaults_to_metering_permission(self):
+        self.assertEqual(self.membership.effective_permissions(), {"metering"})
+
+    @patch("maxbot.delivery._send_keyboard_async", new_callable=AsyncMock)
+    def test_reminder_sent_on_25th_once_with_button(self, send):
+        from metering.models import SupplierReadingSubmission
+        from notifications.services import send_reminders
+
+        send_reminders(date(2026, 11, 24))
+        send.assert_not_awaited()
+
+        send_reminders(date(2026, 11, 25))
+        send.assert_awaited_once()
+        max_user_id, text, keyboard = send.await_args.args
+        self.assertEqual(max_user_id, 555001)
+        self.assertIn("БЦ", text)
+        self.assertIn("11.2026", text)
+        payloads = [button.payload for row in keyboard for button in row]
+        self.assertIn(
+            f"landlord:supplier:submit:{self.building.pk}:2026-11", payloads
+        )
+        submission = SupplierReadingSubmission.objects.get(
+            building=self.building, period=date(2026, 11, 1)
+        )
+        self.assertIsNotNone(submission.reminder_sent_at)
+
+        send_reminders(date(2026, 11, 26))
+        self.assertEqual(send.await_count, 1)
+
+    def test_manager_marks_submission_and_owner_sees_status(self):
+        from django.urls import reverse
+
+        from metering.services import mark_supplier_readings_submitted
+
+        submission, changed = mark_supplier_readings_submitted(
+            self.building, date(2026, 11, 1), self.manager
+        )
+        self.assertTrue(changed)
+        self.assertEqual(submission.submitted_by, self.manager)
+        self.assertIsNotNone(submission.submitted_at)
+
+        again, changed_again = mark_supplier_readings_submitted(
+            self.building, date(2026, 11, 1), self.manager
+        )
+        self.assertFalse(changed_again)
+        self.assertEqual(again.pk, submission.pk)
+
+        self.client.force_login(self.owner_user)
+        response = self.client.get(reverse("manage:readings"), {"period": "2026-11"})
+        self.assertContains(response, "показания переданы поставщикам энергоносителей")
+
+    @patch("maxbot.delivery._send_text_async", new_callable=AsyncMock)
+    def test_owner_gets_max_notice_after_manager_marks(self, send):
+        from maxbot.models import MaxAccount
+        from metering.services import mark_supplier_readings_submitted
+        from notifications.services import notify_supplier_readings_submitted
+
+        MaxAccount.objects.create(user=self.owner_user, max_user_id=555002)
+        submission, _ = mark_supplier_readings_submitted(
+            self.building, date(2026, 11, 1), self.manager
+        )
+        self.assertEqual(notify_supplier_readings_submitted(submission), 1)
+        send.assert_awaited_once()
+        self.assertEqual(send.await_args.args[0], 555002)
+        self.assertIn("Показания поставщикам энергоносителей переданы", send.await_args.args[1])

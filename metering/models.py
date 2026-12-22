@@ -339,3 +339,45 @@ class BuildingMeterReading(models.Model):
                 raise ValidationError(
                     {"value": f"Показания не могут быть меньше предыдущих ({base})."}
                 )
+
+
+class SupplierReadingSubmission(models.Model):
+    """Отметка управляющего: показания переданы поставщикам электроэнергии и газа."""
+
+    building = models.ForeignKey(
+        "buildings.Building",
+        verbose_name="Здание",
+        on_delete=models.CASCADE,
+        related_name="supplier_reading_submissions",
+    )
+    period = models.DateField("Период", help_text="Первое число месяца")
+    submitted_at = models.DateTimeField("Показания переданы", null=True, blank=True)
+    submitted_by = models.ForeignKey(
+        "accounts.User",
+        verbose_name="Кто отметил",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="supplier_reading_submissions",
+    )
+    reminder_sent_at = models.DateTimeField("Напоминание отправлено", null=True, blank=True)
+    created_at = models.DateTimeField("Создано", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Передача показаний поставщикам"
+        verbose_name_plural = "Передача показаний поставщикам"
+        ordering = ("-period", "building__name")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["building", "period"],
+                name="uniq_supplier_reading_submission",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        state = "переданы" if self.submitted_at else "не переданы"
+        return f"{self.building} за {self.period:%m.%Y}: {state}"
+
+    @property
+    def is_submitted(self) -> bool:
+        return self.submitted_at is not None

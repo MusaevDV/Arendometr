@@ -6,6 +6,7 @@ from .models import (
     Meter,
     MeterReading,
     ServiceCharge,
+    SupplierReadingSubmission,
     UtilityService,
     UtilityTariff,
 )
@@ -109,3 +110,10 @@ class BuildingMeterReadingAdmin(admin.ModelAdmin):
     @admin.display(description="Расход")
     def consumption_display(self, obj):
         return obj.consumption
+
+
+@admin.register(SupplierReadingSubmission)
+class SupplierReadingSubmissionAdmin(admin.ModelAdmin):
+    list_display = ("building", "period", "submitted_at", "submitted_by", "reminder_sent_at")
+    list_filter = ("building", "period")
+    date_hierarchy = "period"

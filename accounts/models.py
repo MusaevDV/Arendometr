@@ -70,6 +70,7 @@ class OwnerMembership(models.Model):
 
     class Role(models.TextChoices):
         OWNER = "owner", "Владелец"
+        BUILDING_MANAGER = "building_manager", "Управляющий зданием"
         MANAGER = "manager", "Менеджер"
         ACCOUNTANT = "accountant", "Бухгалтер"
         VIEWER = "viewer", "Наблюдатель"

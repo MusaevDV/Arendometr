@@ -2,7 +2,72 @@
 
 from decimal import Decimal
 
-from .models import BuildingMeterReading, MeterReading
+from django.utils import timezone
+
+from .models import (
+    BuildingMeterReading,
+    MeterReading,
+    SupplierReadingSubmission,
+    UtilityService,
+)
+
+SUPPLIER_READING_KINDS = (
+    UtilityService.Kind.ELECTRICITY,
+    UtilityService.Kind.GAS,
+)
+
+
+class SupplierReadingError(Exception):
+    """Нельзя отметить передачу показаний поставщикам."""
+
+
+def supplier_reading_buildings(building_ids=None):
+    """Здания, по которым есть активные услуги электроэнергии или газа."""
+    from buildings.models import Building
+
+    queryset = Building.objects.filter(
+        services__is_active=True,
+        services__kind__in=SUPPLIER_READING_KINDS,
+    ).distinct()
+    if building_ids is not None:
+        queryset = queryset.filter(pk__in=building_ids)
+    return queryset
+
+
+def supplier_submission_map(period, building_ids):
+    return {
+        submission.building_id: submission
+        for submission in (
+            SupplierReadingSubmission.objects.filter(
+                period=period, building_id__in=building_ids
+            )
+            .select_related("submitted_by")
+            .order_by("pk")
+        )
+    }
+
+
+def mark_supplier_readings_submitted(building, period, user):
+    """Отметить передачу показаний; повторное нажатие безопасно."""
+    from accounts.access import accessible_buildings
+
+    membership = getattr(user, "owner_membership", None)
+    if membership is None or not membership.has_permission("metering"):
+        raise SupplierReadingError("Нет прав на передачу показаний поставщикам.")
+    if not accessible_buildings(membership).filter(pk=building.pk).exists():
+        raise SupplierReadingError("Это здание вам недоступно.")
+
+    month = period.replace(day=1)
+    submission, _ = SupplierReadingSubmission.objects.get_or_create(
+        building=building,
+        period=month,
+    )
+    if submission.submitted_at is not None:
+        return submission, False
+    submission.submitted_at = timezone.now()
+    submission.submitted_by = user
+    submission.save(update_fields=["submitted_at", "submitted_by"])
+    return submission, True
 
 
 def reading_for(meter, period):
