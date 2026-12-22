@@ -135,10 +135,13 @@ class TenantForm(forms.ModelForm):
     class Meta:
         model = Tenant
         fields = (
-            "kind", "name", "short_name", "inn", "kpp", "ogrnip", "passport",
-            "address", "phone", "email", "bank_name", "bik", "account",
-            "registry_status",
+            "inn", "kind", "name", "short_name", "kpp", "ogrnip",
+            "registry_status", "registration_date", "director_name",
+            "director_position", "okved", "okved_name", "tax_system",
+            "employee_count", "website", "passport", "address", "phone",
+            "email", "bank_name", "bik", "account",
         )
+        widgets = {"registration_date": DATE_WIDGET}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

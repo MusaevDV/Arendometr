@@ -31,7 +31,16 @@ class TenantAdmin(admin.ModelAdmin):
     actions = ("create_user_account",)
     fieldsets = (
         (None, {"fields": ("owner", "kind", "name", "short_name", "user", "docs_required_display")}),
-        ("Реквизиты", {"fields": ("inn", "kpp", "ogrnip", "passport", "address")}),
+        (
+            "Реквизиты",
+            {
+                "fields": (
+                    "inn", "kpp", "ogrnip", "registry_status", "registration_date",
+                    "director_name", "director_position", "okved", "okved_name",
+                    "tax_system", "employee_count", "website", "passport", "address",
+                )
+            },
+        ),
         ("Контакты", {"fields": ("phone", "email")}),
         ("Банк", {"fields": ("bank_name", "bik", "account")}),
     )

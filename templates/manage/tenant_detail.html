@@ -24,6 +24,12 @@
       {% if tenant.kpp %}<div><dt>КПП</dt><dd>{{ tenant.kpp }}</dd></div>{% endif %}
       {% if tenant.ogrnip %}<div><dt>ОГРН / ОГРНИП</dt><dd>{{ tenant.ogrnip }}</dd></div>{% endif %}
       {% if tenant.registry_status %}<div><dt>Статус по ЕГРЮЛ / ЕГРИП</dt><dd>{{ tenant.registry_status_label }}</dd></div>{% endif %}
+      {% if tenant.registration_date %}<div><dt>Дата регистрации</dt><dd>{{ tenant.registration_date|date:"d.m.Y" }}</dd></div>{% endif %}
+      {% if tenant.director_name %}<div><dt>Руководитель</dt><dd>{{ tenant.director_name }}{% if tenant.director_position %}, {{ tenant.director_position }}{% endif %}</dd></div>{% endif %}
+      {% if tenant.okved or tenant.okved_name %}<div><dt>Основной ОКВЭД</dt><dd>{{ tenant.okved }}{% if tenant.okved_name %} — {{ tenant.okved_name }}{% endif %}</dd></div>{% endif %}
+      {% if tenant.tax_system %}<div><dt>Система налогообложения</dt><dd>{{ tenant.tax_system }}</dd></div>{% endif %}
+      {% if tenant.employee_count %}<div><dt>Численность сотрудников</dt><dd>{{ tenant.employee_count }}</dd></div>{% endif %}
+      {% if tenant.website %}<div><dt>Сайт</dt><dd>{{ tenant.website }}</dd></div>{% endif %}
       {% if tenant.passport %}<div><dt>Паспорт</dt><dd>{{ tenant.passport }}</dd></div>{% endif %}
       {% if tenant.address %}<div><dt>Адрес</dt><dd>{{ tenant.address }}</dd></div>{% endif %}
       {% if tenant.phone %}<div><dt>Телефон</dt><dd>{{ tenant.phone }}</dd></div>{% endif %}

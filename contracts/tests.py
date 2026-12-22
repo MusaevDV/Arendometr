@@ -73,7 +73,28 @@ def dadata_llc_response():
                         "value": "г Москва, ул Вавилова, д 19",
                         "unrestricted_value": "117312, г Москва, ул Вавилова, д 19",
                     },
-                    "state": {"status": "ACTIVE", "actuality_date": 1796169600000},
+                    "management": {
+                        "name": "Иванов Иван Иванович",
+                        "post": "ГЕНЕРАЛЬНЫЙ ДИРЕКТОР",
+                    },
+                    "state": {
+                        "status": "ACTIVE",
+                        "actuality_date": 1796169600000,
+                        "registration_date": 1423094400000,
+                    },
+                    "okved": "72.19",
+                    "okveds": [
+                        {
+                            "main": True,
+                            "code": "72.19",
+                            "name": "Научные исследования и разработки",
+                        }
+                    ],
+                    "finance": {"tax_system": "USN"},
+                    "employee_count": 25,
+                    "sites": [{"value": "romashka.example"}],
+                    "phones": [{"value": "+7 900 000-00-00"}],
+                    "emails": [{"value": "info@romashka.example"}],
                     "opf": {"short": "ООО"},
                 },
             }
@@ -104,6 +125,20 @@ class DadataLookupTests(TestCase):
                 first["fields"]["address"], "117312, г Москва, ул Вавилова, д 19"
             )
             self.assertEqual(first["fields"]["registry_status"], "ACTIVE")
+            self.assertEqual(first["fields"]["registration_date"], "2015-02-05")
+            self.assertEqual(first["fields"]["director_name"], "Иванов Иван Иванович")
+            self.assertEqual(
+                first["fields"]["director_position"], "ГЕНЕРАЛЬНЫЙ ДИРЕКТОР"
+            )
+            self.assertEqual(first["fields"]["okved"], "72.19")
+            self.assertEqual(
+                first["fields"]["okved_name"], "Научные исследования и разработки"
+            )
+            self.assertEqual(first["fields"]["tax_system"], "УСН")
+            self.assertEqual(first["fields"]["employee_count"], 25)
+            self.assertEqual(first["fields"]["website"], "romashka.example")
+            self.assertEqual(first["fields"]["phone"], "+7 900 000-00-00")
+            self.assertEqual(first["fields"]["email"], "info@romashka.example")
             second = lookup_party_by_inn("770 708 3893")
             self.assertTrue(second["cached"])
             self.assertEqual(request.call_count, 1)
@@ -168,6 +203,22 @@ class DadataLookupTests(TestCase):
         self.assertTrue(result["stale"])
         self.assertIn("сохранённые ранее данные", result["message"])
         self.assertEqual(result["fields"]["kind"], "llc")
+
+    def test_old_cache_schema_is_refreshed(self):
+        DadataPartyCache.objects.create(
+            inn="7707083893", payload={"fields": {"name": "старый кэш"}}
+        )
+        with patch(
+            "contracts.dadata._request_dadata", return_value=dadata_llc_response()
+        ) as request:
+            result = lookup_party_by_inn("7707083893")
+        request.assert_called_once()
+        self.assertFalse(result["cached"])
+        self.assertEqual(result["fields"]["director_name"], "Иванов Иван Иванович")
+        self.assertEqual(
+            DadataPartyCache.objects.get(inn="7707083893").payload["schema"],
+            2,
+        )
 
     def test_invalid_inn_does_not_call_api(self):
         with patch("contracts.dadata._request_dadata") as request:

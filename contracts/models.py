@@ -44,6 +44,26 @@ class Tenant(models.Model):
         blank=True,
         help_text="Заполняется из DaData; при необходимости можно поправить вручную.",
     )
+    registration_date = models.DateField(
+        "Дата регистрации", null=True, blank=True,
+    )
+    director_name = models.CharField(
+        "Руководитель", max_length=255, blank=True,
+    )
+    director_position = models.CharField(
+        "Должность руководителя", max_length=255, blank=True,
+    )
+    okved = models.CharField("ОКВЭД", max_length=20, blank=True)
+    okved_name = models.CharField(
+        "Основной вид деятельности", max_length=255, blank=True,
+    )
+    tax_system = models.CharField(
+        "Система налогообложения", max_length=50, blank=True,
+    )
+    employee_count = models.PositiveIntegerField(
+        "Численность сотрудников", null=True, blank=True,
+    )
+    website = models.CharField("Сайт", max_length=255, blank=True)
     passport = models.CharField(
         "Паспорт (для физлица)", max_length=255, blank=True,
         help_text="Серия, номер, кем и когда выдан",

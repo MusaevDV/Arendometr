@@ -967,6 +967,53 @@ class DadataEndpointTests(ManageBase):
             self.assertContains(response, "Заполнить по ИНН")
             self.assertContains(response, "/manage/dadata/inn/")
 
+    def test_tenant_form_starts_with_inn_and_offers_individual_choice(self):
+        response = self.client.get(reverse("manage:tenant_create"))
+        self.assertEqual(list(response.context["form"].fields)[0], "inn")
+        self.assertContains(response, "ИНН физлица — уточните")
+        self.assertContains(response, "data-inn-kind-choice")
+
+    def test_saved_individual_fields_are_taken_from_local_cache(self):
+        tenant = Tenant.objects.create(
+            owner=self.landlord,
+            kind=Tenant.Kind.INDIVIDUAL,
+            name="Иванов Иван Иванович",
+            inn="784806113663",
+            passport="Паспорт 45 00 123456",
+            address="г Москва, ул Примерная, д 1",
+            phone="+7 900 123-45-67",
+            email="ivanov@example.com",
+            bank_name="Банк",
+            bik="044525225",
+            account="40817810099910004312",
+        )
+        with patch("contracts.dadata._request_dadata") as request:
+            response = self.client.get(
+                reverse("manage:inn_lookup"),
+                {"scope": "tenant", "inn": "784806113663", "kind": "individual"},
+            )
+            self.assertEqual(response.status_code, 200)
+            data = response.json()
+            self.assertTrue(data["ok"])
+            self.assertTrue(data["cached"])
+            self.assertEqual(data["source"], "tenant")
+            self.assertEqual(data["fields"]["kind"], "individual")
+            self.assertEqual(data["fields"]["name"], tenant.name)
+            self.assertEqual(data["fields"]["passport"], tenant.passport)
+            self.assertEqual(data["fields"]["bik"], tenant.bik)
+            request.assert_not_called()
+
+    def test_unknown_individual_does_not_call_dadata(self):
+        with patch("contracts.dadata._request_dadata") as request:
+            response = self.client.get(
+                reverse("manage:inn_lookup"),
+                {"scope": "tenant", "inn": "784806113663", "kind": "individual"},
+            )
+            self.assertEqual(response.status_code, 400)
+            self.assertFalse(response.json()["ok"])
+            self.assertEqual(response.json()["code"], "manual_individual")
+            request.assert_not_called()
+
 
 class ContractPanelTests(ManageBase):
     def setUp(self):

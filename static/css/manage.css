@@ -231,9 +231,21 @@
 .check-label span { font-size: 14px; font-weight: 500; color: var(--ink); }
 .field-help { display: block; margin: 0; color: var(--muted); font-size: 12px; }
 .inn-lookup { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; }
+.inn-lookup-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; width: 100%; }
 .inn-lookup .btn { padding: 6px 10px; font-size: 13px; }
 .inn-lookup .field-help { flex: 1 1 100%; }
 .inn-lookup .field-help.error { color: var(--danger); }
+.inn-kind-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  width: 100%;
+  font-size: 13px;
+  color: #3b4757;
+}
+.inn-kind-choice[hidden] { display: none; }
+.inn-kind-choice label { display: inline-flex; align-items: center; gap: 5px; }
 .field-error input, .field-error select, .field-error textarea { border-color: var(--danger); }
 .calc-preview {
   margin-top: 14px;

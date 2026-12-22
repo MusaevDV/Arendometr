@@ -1,26 +1,57 @@
 <script>
 (function () {
   const scope = "{{ inn_lookup_scope|escapejs }}";
+  const isNew = {% if form.instance.pk %}false{% else %}true{% endif %};
   const innInput = document.getElementById("id_inn");
   if (!innInput) return;
   const field = innInput.closest(".field");
   if (!field) return;
+  const kindField = document.getElementById("id_kind");
 
   const wrap = document.createElement("div");
   wrap.className = "inn-lookup";
-  wrap.innerHTML = '<button type="button" class="btn" data-inn-lookup>Заполнить по ИНН</button><span class="field-help" data-inn-status aria-live="polite"></span>';
+  wrap.innerHTML =
+    '<div class="inn-lookup-row">' +
+      '<button type="button" class="btn" data-inn-lookup>Заполнить по ИНН</button>' +
+      '<span class="field-help" data-inn-status aria-live="polite"></span>' +
+    '</div>' +
+    '<div class="inn-kind-choice" data-inn-kind-choice hidden>' +
+      '<span>ИНН физлица — уточните:</span>' +
+      '<label><input type="radio" name="inn_kind_choice" value="ip"> ИП</label>' +
+      '<label><input type="radio" name="inn_kind_choice" value="individual"> Физлицо</label>' +
+    '</div>';
   field.appendChild(wrap);
   const button = wrap.querySelector("[data-inn-lookup]");
   const status = wrap.querySelector("[data-inn-status]");
+  const choiceBox = wrap.querySelector("[data-inn-kind-choice]");
+  const radioButtons = Array.from(choiceBox.querySelectorAll("input[type=radio]"));
+  const radioValue = function () {
+    const checked = radioButtons.find(function (radio) { return radio.checked; });
+    return checked ? checked.value : "";
+  };
+  const setRadio = function (value) {
+    radioButtons.forEach(function (radio) { radio.checked = radio.value === value; });
+  };
 
   const tenantMap = {
     kind: "kind", name: "name", short_name: "short_name", inn: "inn",
-    kpp: "kpp", ogrnip: "ogrnip", address: "address"
+    kpp: "kpp", ogrnip: "ogrnip", address: "address", phone: "phone",
+    email: "email", passport: "passport", bank_name: "bank_name",
+    bik: "bik", account: "account", registration_date: "registration_date",
+    director_name: "director_name", director_position: "director_position",
+    okved: "okved", okved_name: "okved_name", tax_system: "tax_system",
+    employee_count: "employee_count", website: "website"
   };
   const landlordMap = {
     kind: "kind", name: "short_name", inn: "inn", kpp: "kpp",
-    ogrnip: "ogrnip", legal_address: "address"
+    ogrnip: "ogrnip", legal_address: "address", phone: "phone", email: "email"
   };
+  const businessFields = [
+    "kpp", "ogrnip", "registration_date", "director_name", "director_position",
+    "okved", "okved_name", "tax_system", "employee_count", "website"
+  ];
+  let lastFields = null;
+  let lastSource = "";
 
   function setField(name, value) {
     const element = document.getElementById("id_" + name);
@@ -30,18 +61,96 @@
     element.dispatchEvent(new Event("change", {bubbles: true}));
   }
 
+  function applyFields(fields, statusLabel, source) {
+    const mapping = scope === "landlord" ? landlordMap : tenantMap;
+    Object.entries(mapping).forEach(function (entry) {
+      const target = entry[0];
+      const sourceKey = entry[1];
+      if (!Object.prototype.hasOwnProperty.call(fields, sourceKey)) return;
+      const element = document.getElementById("id_" + target);
+      if (!element) return;
+      if (source === "dadata" && (target === "phone" || target === "email") && element.value.trim()) return;
+      setField(target, fields[sourceKey]);
+    });
+    if (scope === "tenant" && Object.prototype.hasOwnProperty.call(fields, "registry_status")) {
+      setField("registry_status", statusLabel || fields.registry_status || "");
+    }
+  }
+
+  function clearBusinessFields() {
+    businessFields.forEach(function (name) { setField(name, ""); });
+  }
+
+  function setKind(kind) {
+    if (!kindField) return;
+    kindField.value = kind;
+    kindField.dispatchEvent(new Event("change", {bubbles: true}));
+  }
+
+  function applyIndividualChoice() {
+    setKind("individual");
+    setField("short_name", "");
+    clearBusinessFields();
+  }
+
+  function applyIpChoice() {
+    if (lastFields) applyFields(lastFields, "", lastSource);
+    setKind("ip");
+  }
+
+  function updateByLength() {
+    const digits = innInput.value.replace(/\D/g, "");
+    if (digits.length === 12) {
+      choiceBox.hidden = false;
+      status.textContent = "12 цифр — это ИП или физлицо. Уточните тип и нажмите кнопку.";
+      if (!radioValue() && kindField && (kindField.value === "ip" || kindField.value === "individual")) {
+        setRadio(kindField.value);
+      }
+      return;
+    }
+    choiceBox.hidden = true;
+    setRadio("");
+    if (digits.length === 10) {
+      setKind("llc");
+      status.textContent = "10 цифр — юрлицо.";
+    } else {
+      status.textContent = "";
+    }
+  }
+
+  innInput.addEventListener("input", updateByLength);
+  radioButtons.forEach(function (radio) {
+    radio.addEventListener("change", function () {
+      if (radio.value === "individual") applyIndividualChoice();
+      else applyIpChoice();
+    });
+  });
+
   button.addEventListener("click", async function () {
-    const inn = innInput.value.trim();
+    const inn = innInput.value.replace(/\D/g, "");
     if (!inn) {
       status.className = "field-help error";
       status.textContent = "Введите ИНН.";
       return;
     }
+    const digitsCount = inn.length;
+    let kind = "";
+    if (digitsCount === 12) {
+      kind = radioValue();
+      if (!kind) {
+        status.className = "field-help error";
+        status.textContent = "Уточните: это ИП или физлицо.";
+        return;
+      }
+    } else if (digitsCount === 10) {
+      kind = "llc";
+    }
     button.disabled = true;
     status.className = "field-help";
-    status.textContent = "Ищу в DaData…";
+    status.textContent = "Ищу…";
     try {
-      const url = "{% url 'manage:inn_lookup' %}?scope=" + encodeURIComponent(scope) + "&inn=" + encodeURIComponent(inn);
+      let url = "{% url 'manage:inn_lookup' %}?scope=" + encodeURIComponent(scope) + "&inn=" + encodeURIComponent(inn);
+      if (kind) url += "&kind=" + encodeURIComponent(kind);
       const response = await fetch(url, {headers: {"Accept": "application/json"}});
       const data = await response.json();
       if (!data.ok) {
@@ -49,19 +158,15 @@
         status.textContent = data.error || "Не удалось найти ИНН.";
         return;
       }
-      const fields = data.fields || {};
-      const mapping = scope === "landlord" ? landlordMap : tenantMap;
-      Object.entries(mapping).forEach(function (entry) {
-        const target = entry[0];
-        const source = entry[1];
-        if (Object.prototype.hasOwnProperty.call(fields, source)) setField(target, fields[source]);
-      });
-      if (scope === "tenant") {
-        setField("registry_status", data.status_label || fields.registry_status || "");
-      }
+      lastFields = data.fields || {};
+      lastSource = data.source || "dadata";
+      applyFields(lastFields, data.status_label || "", lastSource);
+      if (lastFields.kind === "ip") setRadio("ip");
+      if (lastFields.kind === "individual") setRadio("individual");
+      if (digitsCount === 10) choiceBox.hidden = true;
       let message = data.message || "Реквизиты заполнены.";
       if (data.status_label) message += " Статус: " + data.status_label + ".";
-      if (data.cached) message += " Данные из кэша.";
+      if (data.cached && data.source !== "tenant") message += " Данные из кэша.";
       status.className = "field-help";
       status.textContent = message;
     } catch (error) {
@@ -71,5 +176,10 @@
       button.disabled = false;
     }
   });
+
+  updateByLength();
+  if (scope === "tenant" && isNew) {
+    innInput.focus();
+  }
 })();
 </script>

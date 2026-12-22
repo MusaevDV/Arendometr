@@ -5,7 +5,7 @@ import logging
 import re
 import urllib.error
 import urllib.request
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as datetime_timezone
 
 from django.conf import settings
 from django.utils import timezone
@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 DADATA_URL = "https://suggestions.dadata.ru/suggestions/api/4_1/rs/findById/party"
 CACHE_TTL = timedelta(days=30)
+CACHE_SCHEMA = 2
 
 STATUS_LABELS = {
     "ACTIVE": "Действует",
@@ -24,6 +25,13 @@ STATUS_LABELS = {
     "REORGANIZING": "В реорганизации",
     "BANKRUPT": "Банкротство",
     "NOT_FOUND": "Не найдена",
+}
+
+TAX_SYSTEM_LABELS = {
+    "AUSN": "АУСН",
+    "ESHN": "ЕСХН",
+    "SRP": "СРП",
+    "USN": "УСН",
 }
 
 
@@ -58,6 +66,17 @@ def inn_is_valid(inn: str) -> bool:
     return control_11 == digits[10] and control_12 == digits[11]
 
 
+def validate_inn(raw_inn) -> str:
+    inn = normalize_inn(raw_inn)
+    if not inn:
+        raise DadataLookupError("Введите ИНН.")
+    if len(inn) not in (10, 12):
+        raise DadataLookupError("ИНН должен содержать 10 или 12 цифр.")
+    if not inn_is_valid(inn):
+        raise DadataLookupError("Проверьте ИНН — контрольная сумма не сходится.")
+    return inn
+
+
 def _party_type(data: dict, name: dict) -> str:
     if data.get("type") == "LEGAL":
         return "llc"
@@ -68,6 +87,40 @@ def _party_type(data: dict, name: dict) -> str:
             return "ip"
         return "individual"
     return "individual"
+
+
+def _date_from_ms(value) -> str:
+    if not value:
+        return ""
+    try:
+        return (
+            datetime.fromtimestamp(int(value) / 1000, tz=datetime_timezone.utc)
+            .date()
+            .isoformat()
+        )
+    except (TypeError, ValueError, OSError, OverflowError):
+        return ""
+
+
+def _first_value(items) -> str:
+    if items and isinstance(items, list):
+        first = items[0]
+        if isinstance(first, dict):
+            return str(first.get("value") or "").strip()
+        return str(first or "").strip()
+    return ""
+
+
+def _okved_names(data: dict) -> tuple[str, str]:
+    code = str(data.get("okved") or "").strip()
+    for item in data.get("okveds") or []:
+        if not isinstance(item, dict):
+            continue
+        if item.get("main") or (code and item.get("code") == code):
+            if not code:
+                code = str(item.get("code") or "").strip()
+            return code, str(item.get("name") or "").strip()
+    return code, ""
 
 
 def _result_from_suggestion(suggestion: dict, inn: str, variants_count: int = 1) -> dict:
@@ -92,6 +145,16 @@ def _result_from_suggestion(suggestion: dict, inn: str, variants_count: int = 1)
     status = str(
         (data.get("state") or {}).get("status") or data.get("status") or ""
     ).strip()
+    state = data.get("state") or {}
+    management = data.get("management") or {}
+    finance = data.get("finance") or {}
+    okved, okved_name = _okved_names(data)
+    employee_count = data.get("employee_count")
+    try:
+        employee_count = int(employee_count) if employee_count is not None else ""
+    except (TypeError, ValueError):
+        employee_count = ""
+    tax_system_code = str(finance.get("tax_system") or "").strip()
     fields = {
         "kind": kind,
         "name": value[:255],
@@ -101,6 +164,18 @@ def _result_from_suggestion(suggestion: dict, inn: str, variants_count: int = 1)
         "ogrnip": str(data.get("ogrn") or data.get("ogrnip") or "")[:15],
         "address": address_value[:255],
         "registry_status": status[:30],
+        "registration_date": _date_from_ms(
+            state.get("registration_date") or data.get("ogrn_date")
+        ),
+        "director_name": str(management.get("name") or "")[:255],
+        "director_position": str(management.get("post") or "")[:255],
+        "okved": okved[:20],
+        "okved_name": okved_name[:255],
+        "tax_system": TAX_SYSTEM_LABELS.get(tax_system_code, tax_system_code)[:50],
+        "employee_count": employee_count,
+        "website": _first_value(data.get("sites"))[:255],
+        "phone": _first_value(data.get("phones"))[:32],
+        "email": _first_value(data.get("emails"))[:254],
     }
     message = "Реквизиты заполнены из DaData. Проверьте их и при необходимости поправьте."
     if kind == "individual":
@@ -115,6 +190,8 @@ def _result_from_suggestion(suggestion: dict, inn: str, variants_count: int = 1)
     if variants_count > 1:
         message += " Найдено несколько записей — выбрана действующая/самая свежая."
     return {
+        "schema": CACHE_SCHEMA,
+        "source": "dadata",
         "found": True,
         "inn": inn,
         "fields": fields,
@@ -141,6 +218,7 @@ def _request_dadata(inn: str) -> dict:
         raise DadataUnavailable(
             "Поиск по ИНН не настроен: добавьте DADATA_API_KEY в окружение."
         )
+    logger.info("DaData findById/party request: INN %s", inn)
     request = urllib.request.Request(
         getattr(settings, "DADATA_API_URL", DADATA_URL),
         data=json.dumps({"query": inn}).encode("utf-8"),
@@ -182,17 +260,15 @@ def _request_dadata(inn: str) -> dict:
 
 def lookup_party_by_inn(raw_inn) -> dict:
     """Вернуть нормализованные реквизиты по ИНН с кэшем на 30 дней."""
-    inn = normalize_inn(raw_inn)
-    if not inn:
-        raise DadataLookupError("Введите ИНН.")
-    if len(inn) not in (10, 12):
-        raise DadataLookupError("ИНН должен содержать 10 или 12 цифр.")
-    if not inn_is_valid(inn):
-        raise DadataLookupError("Проверьте ИНН — контрольная сумма не сходится.")
+    inn = validate_inn(raw_inn)
 
     cached = DadataPartyCache.objects.filter(inn=inn).first()
-    if cached and timezone.now() - cached.fetched_at < CACHE_TTL:
-        return {**cached.payload, "cached": True, "stale": False}
+    if (
+        cached
+        and cached.payload.get("schema") == CACHE_SCHEMA
+        and timezone.now() - cached.fetched_at < CACHE_TTL
+    ):
+        return {**cached.payload, "cached": True, "stale": False, "source": "dadata"}
 
     try:
         response = _request_dadata(inn)
@@ -222,4 +298,4 @@ def lookup_party_by_inn(raw_inn) -> dict:
         raise
 
     DadataPartyCache.objects.update_or_create(inn=inn, defaults={"payload": result})
-    return {**result, "cached": False, "stale": False}
+    return {**result, "cached": False, "stale": False, "source": "dadata"}

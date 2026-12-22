@@ -42,7 +42,11 @@ from billing.receivables import BUCKETS, contract_receivables, receivables_summa
 from billing.services import build_accrual, build_month, month_start
 from buildings.models import Building, BuildingDocument, Landlord, LandPlot, Premises
 from contracts.models import Contract, Tenant, TenantMembership
-from contracts.dadata import DadataLookupError, lookup_party_by_inn
+from contracts.dadata import (
+    DadataLookupError,
+    lookup_party_by_inn,
+    validate_inn,
+)
 from documents.models import ClosingDocument
 from documents.services import build_documents
 from equipment.models import ContractEquipment, Equipment
@@ -697,11 +701,93 @@ def inn_lookup(request):
         permission
     ):
         raise PermissionDenied
+    kind_hint = request.GET.get("kind", "")
+    if kind_hint not in ("", "llc", "ip", "individual"):
+        return JsonResponse({"ok": False, "error": "Неизвестный тип арендатора."}, status=400)
     try:
-        result = lookup_party_by_inn(request.GET.get("inn", ""))
+        inn = validate_inn(request.GET.get("inn", ""))
     except DadataLookupError as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    if kind_hint == "individual":
+        saved = _saved_tenant_fields(request, inn, kind="individual") if scope == "tenant" else None
+        if saved:
+            return JsonResponse({"ok": True, **saved})
+        return JsonResponse(
+            {
+                "ok": False,
+                "code": "manual_individual",
+                "error": (
+                    "DaData не ищет обычных физлиц по ИНН. Сохранённой карточки "
+                    "с таким ИНН нет — заполните данные вручную."
+                ),
+            },
+            status=400,
+        )
+    try:
+        result = lookup_party_by_inn(inn)
+    except DadataLookupError as exc:
+        saved = _saved_tenant_fields(request, inn, kind=kind_hint or None) if scope == "tenant" else None
+        if saved:
+            saved["message"] = (
+                f"DaData: {exc} Данные взяты из сохранённой карточки арендатора. "
+                "Проверьте их перед сохранением."
+            )
+            return JsonResponse({"ok": True, **saved})
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
     return JsonResponse({"ok": True, **result})
+
+
+def _saved_tenant_fields(request, inn, kind=None):
+    """Данные арендатора этого собственника для повторного заполнения по ИНН."""
+    tenant = (
+        Tenant.objects.filter(owner=request.owner, inn=inn)
+        .order_by("-pk")
+        .first()
+    )
+    if tenant is None:
+        return None
+    fields = {
+        "kind": kind or tenant.kind,
+        "name": tenant.name,
+        "short_name": tenant.short_name,
+        "inn": tenant.inn,
+        "kpp": tenant.kpp,
+        "ogrnip": tenant.ogrnip,
+        "registry_status": tenant.registry_status,
+        "registration_date": (
+            tenant.registration_date.isoformat() if tenant.registration_date else ""
+        ),
+        "director_name": tenant.director_name,
+        "director_position": tenant.director_position,
+        "okved": tenant.okved,
+        "okved_name": tenant.okved_name,
+        "tax_system": tenant.tax_system,
+        "employee_count": tenant.employee_count,
+        "website": tenant.website,
+        "passport": tenant.passport,
+        "address": tenant.address,
+        "phone": tenant.phone,
+        "email": tenant.email,
+        "bank_name": tenant.bank_name,
+        "bik": tenant.bik,
+        "account": tenant.account,
+    }
+    return {
+        "found": True,
+        "inn": inn,
+        "fields": fields,
+        "status": tenant.registry_status,
+        "status_label": tenant.registry_status_label,
+        "display_name": tenant.display_name,
+        "variants_count": 1,
+        "message": (
+            "Данные взяты из сохранённой карточки арендатора. "
+            "Проверьте их и при необходимости поправьте."
+        ),
+        "cached": True,
+        "stale": False,
+        "source": "tenant",
+    }
 
 
 @landlord_required
