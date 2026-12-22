@@ -42,4 +42,4 @@ class ClosingDocument(models.Model):
 
     @property
     def pdf_filename(self) -> str:
-        return f"{self.get_kind_display()}-{self.number}.pdf"
+        return f"{self.get_kind_display()}-{self.number.replace('/', '_')}.pdf"
